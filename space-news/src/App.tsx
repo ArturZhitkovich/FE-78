@@ -1,36 +1,19 @@
-// src/App.tsx
-import React, { useEffect, useState } from 'react';
-import { ThemeProvider, createTheme, CssBaseline, Box, Grid } from '@mui/material';
+
+import React from 'react';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { ThemeProvider, createTheme, CssBaseline, Container } from '@mui/material';
+import { Provider } from 'react-redux';
+import { store } from './store';
 import { Layout } from './components/Layout/Layout';
 import { Header } from './components/Header/Header';
-import { PostCard } from './components/PostCard/PostCard';
-import { Typography } from './components/UI/Typography';
+import { HomePage } from './pages/HomePage';
+import { AllPostsPage } from './pages/AllPostsPage';
 import { SearchPage } from './pages/SearchPage';
 import { RegisterPage } from './pages/RegisterPage';
-import type { PostModel } from './types';
+import { PostPage } from './pages/PostPage';
 
-const spaceImg = "https://images.unsplash.com/photo-1462331940025-496dfbfc7564?q=80&w=2000&auto=format&fit=crop";
-
-// Генерируем 15 постов для наглядности
-const mockData: PostModel[] = Array.from({ length: 15 }).map((_, index) => ({
-  id: index + 1,
-  image: spaceImg,
-  text: "Astronauts prep for new solar arrays on nearly seven-hour spacewalk...",
-  date: "April 20, 2021",
-  lesson_num: index + 1,
-  title: index === 0 
-    ? "Astronauts prep for new solar arrays on nearly seven-hour spacewalk" 
-    : `New Post ${index + 1}`,
-  author: 1
-}));
-
-type Page = 'home' | 'search' | 'register';
-
-function App() {
-  const [mode, setMode] = useState<'light' | 'dark'>('light');
-  const [posts, setPosts] = useState<PostModel[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [currentPage, setCurrentPage] = useState<Page>('home');
+function AppContent() {
+  const [mode, setMode] = React.useState<'light' | 'dark'>('light');
 
   const theme = React.useMemo(
     () => createTheme({
@@ -44,84 +27,34 @@ function App() {
     }), [mode]
   );
 
-  useEffect(() => {
-    const timer = setTimeout(() => { setPosts(mockData); setLoading(false); }, 1000);
-    return () => clearTimeout(timer);
-  }, []);
-
   const toggleTheme = () => setMode(prev => prev === 'light' ? 'dark' : 'light');
-
-  const renderContent = () => {
-    if (loading) return <Typography color="text.primary">Loading posts...</Typography>;
-
-    switch (currentPage) {
-      case 'search': 
-        return <SearchPage posts={posts} />;
-      case 'register': 
-        return <RegisterPage onBack={() => setCurrentPage('home')} />;
-      case 'home':
-      default:{
-        
-        const largePost = posts[0];
-        
-        const smallPosts = posts.slice(1, 8); 
-        
-     
-        const mediumPosts = posts.slice(6);
-
-        return (
-          <Grid container spacing={2}>
-            
-            
-            <Grid size={{ xs: 12, md: 8 }}>
-              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                
-                {largePost && <PostCard post={largePost} variant="large" />}
-                
-                {/* 2. Сетка средних постов (по 2 в ряд) */}
-                {mediumPosts.length > 0 && (
-                  <Grid container spacing={2}>
-                    {mediumPosts.map((post) => (
-                      <Grid size={{ xs: 12, sm: 6 }} key={post.id}>
-                        <PostCard post={post} variant="medium" />
-                      </Grid>
-                    ))}
-                  </Grid>
-                )}
-              </Box>
-            </Grid>
-
-           
-            <Grid size={{ xs: 12, md: 4 }}>
-              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, height: '100%' }}>
-                
-                {smallPosts.map((post) => (
-                  <PostCard key={post.id} post={post} variant="small" />
-                ))}
-              </Box>
-            </Grid>
-
-          </Grid>
-        );
-      }
-    }
-  };
 
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
       <Layout>
-        <Header 
-          mode={mode} 
-          toggleTheme={toggleTheme} 
-          onSearchClick={() => setCurrentPage('search')}
-          onLoginClick={() => setCurrentPage('register')}
-          onHomeClick={() => setCurrentPage('home')}
-        />
-        {renderContent()}
+        <Header mode={mode} toggleTheme={toggleTheme} />
+        <Container maxWidth="lg" sx={{ py: 4 }}>
+          <Routes>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/posts" element={<AllPostsPage />} />
+            <Route path="/search" element={<SearchPage />} />
+            <Route path="/register" element={<RegisterPage />} />
+            <Route path="/post/:id" element={<PostPage />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </Container>
       </Layout>
     </ThemeProvider>
   );
 }
 
-export default App;
+export default function App() {
+  return (
+    <Provider store={store}>
+      <BrowserRouter>
+        <AppContent />
+      </BrowserRouter>
+    </Provider>
+  );
+}

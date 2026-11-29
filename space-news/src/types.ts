@@ -1,4 +1,4 @@
-// src/types.ts
+
 export interface PostModel {
   id: number;
   image: string;
@@ -7,6 +7,29 @@ export interface PostModel {
   lesson_num: number;
   title: string;
   author: number;
+  description?: string;
 }
 
 export type PostVariant = 'small' | 'medium' | 'large';
+
+export type FilterType = 'all' | 'favorite' | 'popular';
+
+export interface PostsResponse {
+  count: number;
+  results: PostModel[];
+}
+
+export interface FetchPostsArgs {
+  page?: number;
+  limit?: number;
+  search?: string;
+}
+
+export interface PostsState {
+  posts: PostModel[];
+  count: number;
+  page: number;
+  limit: number;
+  loading: boolean;
+  error: string | null;
+}

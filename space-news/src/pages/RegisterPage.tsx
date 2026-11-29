@@ -1,13 +1,11 @@
-// src/pages/RegisterPage.tsx
+
 import React, { useState } from 'react';
 import { Box, TextField, Button, Card, CardContent } from '@mui/material';
+import { useNavigate } from 'react-router-dom';
 import { Typography } from '../components/UI/Typography';
 
-interface RegisterPageProps {
-  onBack: () => void;
-}
-
-export const RegisterPage: React.FC<RegisterPageProps> = ({ onBack }) => {
+export const RegisterPage: React.FC = () => {
+  const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
@@ -15,9 +13,8 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onBack }) => {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     console.log('Register:', { name, email, password });
-    // Здесь будет логика отправки на сервер
     alert('Registration successful! (Mock)');
-    onBack();
+    navigate('/');
   };
 
   return (
@@ -28,24 +25,11 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onBack }) => {
             Sign Up
           </Typography>
           <form onSubmit={handleSubmit}>
-            <TextField
-              fullWidth label="Name" margin="normal" variant="outlined"
-              value={name} onChange={(e) => setName(e.target.value)} required
-            />
-            <TextField
-              fullWidth label="Email" type="email" margin="normal" variant="outlined"
-              value={email} onChange={(e) => setEmail(e.target.value)} required
-            />
-            <TextField
-              fullWidth label="Password" type="password" margin="normal" variant="outlined"
-              value={password} onChange={(e) => setPassword(e.target.value)} required
-            />
-            <Button type="submit" fullWidth variant="contained" color="primary" sx={{ mt: 3, mb: 1 }}>
-              Register
-            </Button>
-            <Button fullWidth variant="text" onClick={onBack}>
-              Back to Home
-            </Button>
+            <TextField fullWidth label="Name" margin="normal" value={name} onChange={(e) => setName(e.target.value)} required />
+            <TextField fullWidth label="Email" type="email" margin="normal" value={email} onChange={(e) => setEmail(e.target.value)} required />
+            <TextField fullWidth label="Password" type="password" margin="normal" value={password} onChange={(e) => setPassword(e.target.value)} required />
+            <Button type="submit" fullWidth variant="contained" color="primary" sx={{ mt: 3, mb: 1 }}>Register</Button>
+            <Button fullWidth variant="text" onClick={() => navigate('/')}>Back to Home</Button>
           </form>
         </CardContent>
       </Card>
