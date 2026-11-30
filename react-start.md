@@ -2871,86 +2871,142 @@ const post = await response.json();
 
 ---
 
-## 7.3. axios
+## 7.3. fetch: свой помощник для запросов
 
-**axios** — библиотека для HTTP-запросов. Делает то же, что `fetch`, но удобнее:
+`fetch` встроен в браузер — ничего ставить не нужно. Но если писать его «голым» в каждом компоненте, одно и то же повторяется снова и снова. Поэтому один раз пишем небольшой помощник `request` и дальше пользуемся только им:
 
-| Задача                       | `fetch`                                  | `axios`                                  |
+| Задача                       | «Голый» `fetch`                          | Наш `request`                            |
 | ---------------------------- | ---------------------------------------- | ---------------------------------------- |
-| Разобрать JSON               | `await response.json()`                  | уже в `response.data`                    |
-| Отправить JSON               | `JSON.stringify` + заголовок             | просто объект: `axios.post(url, data)`   |
-| Ошибка на `4xx` / `5xx`      | нет, проверяем `response.ok`             | **да**, попадаем в `catch`               |
+| Адрес сервера                | целиком в каждом запросе                 | один раз в `BASE_URL`                    |
 | Query-параметры              | собираем строку руками                   | `{ params: { limit: 10 } }`              |
-| Общий адрес и заголовки      | пишем в каждом запросе                   | один раз в `axios.create`                |
-| Перехват всех запросов       | нет                                      | `interceptors`                           |
-
-### Устанавливаем
-
-*Терминал*
-
-```bash
-npm install axios
-```
+| Отправить JSON               | `JSON.stringify` + заголовок             | просто объект: `{ body: data }`          |
+| Токен                        | заголовок в каждом запросе               | подставляется сам                        |
+| Ошибка на `4xx` / `5xx`      | нет, проверяем `response.ok`             | **да**, попадаем в `catch`               |
+| Разобрать JSON               | `await response.json()`                  | сразу возвращает данные                  |
 
 ### Первый запрос
 
+*GET с параметрами*
+
 ```ts
-import axios from 'axios';
+// URLSearchParams собирает ?limit=2&search=react и сам кодирует кириллицу
+const params = new URLSearchParams({ limit: '2', search: 'react' });
 
-const response = await axios.get('https://studapi.teachmeskills.by/blog/posts/', {
-  params: { limit: 2, search: 'react' }, // → ?limit=2&search=react
-});
+const response = await fetch(`https://studapi.teachmeskills.by/blog/posts/?${params}`);
 
-response.status;  // 200
-response.headers; // заголовки ответа
-response.data;    // { count: 17, next: '...', previous: null, results: [...] }
+response.status;                      // 200
+response.headers.get('Content-Type'); // 'application/json'
+const data = await response.json();   // { count: 17, next: '...', previous: null, results: [...] }
 ```
 
-> `params` кодирует значения сам: `search: 'Основы'` превратится в `search=%D0%9E...`. Параметры со значением `undefined` в адрес не попадают.
+*POST с JSON*
 
-### Свой экземпляр с `baseURL`
+```ts
+const response = await fetch('https://studapi.teachmeskills.by/auth/jwt/create/', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' }, // говорим серверу, что в теле JSON
+  body: JSON.stringify({ email, password }),       // объект → строка
+});
+```
 
-Чтобы не писать адрес сервера и токен в каждом запросе, создаём один настроенный экземпляр:
+> `URLSearchParams` принимает только строки, поэтому `limit: '2'`, а не `2`. И `undefined` он превратит в строку `'undefined'` — пустые параметры нужно выкидывать самим. Это сделает наш помощник.
+
+### Помощник request
 
 `src/api/http.ts`
 
 ```ts
-import axios from 'axios';
+const BASE_URL = 'https://studapi.teachmeskills.by';
 
-export const http = axios.create({
-  baseURL: 'https://studapi.teachmeskills.by',
-  timeout: 10_000, // ждём ответ не дольше 10 секунд
-});
+// Ошибка с кодом ответа и телом — чтобы в catch понимать, что случилось
+export class ApiError extends Error {
+  status: number;
+  data: unknown;
 
-// перед каждым запросом: если есть токен — добавляем заголовок
-http.interceptors.request.use((config) => {
-  const token = localStorage.getItem('access');
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
+  constructor(status: number, data: unknown) {
+    super(`Ошибка ${status}`);
+    this.status = status;
+    this.data = data;
   }
-  return config;
-});
+}
 
-// после каждого ответа: общий обработчик ошибок
-http.interceptors.response.use(
-  (response) => response,
-  (error) => {
-    if (axios.isAxiosError(error) && error.response?.status === 401) {
-      localStorage.removeItem('access'); // токен протух — выкидываем
+type Params = Record<string, string | number | boolean | null | undefined>;
+
+interface RequestOptions {
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  params?: Params;      // → ?limit=10&search=react
+  body?: unknown;       // объект → JSON, FormData → как есть
+  signal?: AbortSignal; // чтобы отменить запрос
+}
+
+// тело ответа: у 204 его нет, а 500 может прийти HTML-страницей
+const parseBody = (text: string) => {
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+};
+
+export const request = async <T>(
+  url: string,
+  { method = 'GET', params, body, signal }: RequestOptions = {},
+): Promise<T> => {
+  // 1. Query-параметры: пустые выкидываем, остальное кодирует URLSearchParams
+  const query = new URLSearchParams();
+  Object.entries(params ?? {}).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== '') {
+      query.set(key, String(value));
     }
-    return Promise.reject(error); // ошибку отдаём дальше, в catch
-  },
-);
+  });
+  const qs = query.toString();
+
+  // 2. Заголовки: токен, если он есть
+  const headers = new Headers();
+  const token = localStorage.getItem('access');
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+
+  // 3. Тело: FormData — как есть (Content-Type браузер поставит сам), объект — в JSON
+  let payload: BodyInit | undefined;
+  if (body instanceof FormData) {
+    payload = body;
+  } else if (body !== undefined) {
+    headers.set('Content-Type', 'application/json');
+    payload = JSON.stringify(body);
+  }
+
+  const response = await fetch(`${BASE_URL}${url}${qs ? `?${qs}` : ''}`, {
+    method,
+    headers,
+    body: payload,
+    signal,
+  });
+
+  const data = parseBody(await response.text());
+
+  // 4. 4xx / 5xx — fetch сам не бросает ошибку, бросаем мы
+  if (!response.ok) throw new ApiError(response.status, data);
+
+  return data as T;
+};
 ```
 
-**Interceptor** («перехватчик») — функция, через которую проходит каждый запрос или ответ. Удобно для токена, логов и общей обработки ошибок.
+Что здесь важно:
+
+1. **Один `BASE_URL`.** Поменялся сервер — меняем одну строку.
+2. **Пустые параметры выкидываем**: `{ search: undefined }` не превратится в `?search=undefined`.
+3. **`FormData` не трогаем.** Для картинок отправляем `FormData`, и заголовок `Content-Type` не ставим: браузер сам допишет `boundary` (7.1).
+4. **`response.text()`, а не `response.json()`.** У `204` тела нет, и `json()` упал бы. А `500` может прийти HTML-страницей. Читаем текст и пробуем разобрать.
+5. **`ApiError`** — своя ошибка с `status` и `data`. Теперь `4xx` и `5xx` попадают в `catch`, как и должны.
+6. **`<T>`** — тип ответа подсказываем при вызове: `request<Post>('/blog/posts/1/')`.
 
 ### Все запросы к постам в одном месте
 
 `src/api/posts.ts`
 
 ```ts
-import { http } from './http';
+import { request } from './http';
 import type { Post } from '../types/post';
 
 // ответ любого списка с пагинацией
@@ -2972,39 +3028,45 @@ export interface PostsParams {
 
 export const postsService = {
   getList: (params: PostsParams, signal?: AbortSignal) =>
-    http.get<Paginated<Post>>('/blog/posts/', { params, signal }).then((res) => res.data),
+    request<Paginated<Post>>('/blog/posts/', { params: { ...params }, signal }),
 
-  getById: (id: number) =>
-    http.get<Post>(`/blog/posts/${id}/`).then((res) => res.data),
+  getById: (id: number) => request<Post>(`/blog/posts/${id}/`),
 
-  create: (formData: FormData) =>
-    http.post('/blog/posts/', formData),
+  create: (formData: FormData) => request('/blog/posts/', { method: 'POST', body: formData }),
 
   update: (id: number, formData: FormData) =>
-    http.patch<Post>(`/blog/posts/${id}/`, formData).then((res) => res.data),
+    request<Post>(`/blog/posts/${id}/`, { method: 'PATCH', body: formData }),
 
-  remove: (id: number) =>
-    http.delete(`/blog/posts/${id}/`),
+  remove: (id: number) => request(`/blog/posts/${id}/`, { method: 'DELETE' }),
 };
 ```
 
-`http.get<Paginated<Post>>` — подсказываем TypeScript, что лежит в `res.data`.
+Компоненты больше не знают ни адреса сервера, ни как устроен `fetch`: они просто вызывают `postsService.getList(...)`.
 
 ### Обработка ошибок
 
 ```ts
-import axios from 'axios';
+import { ApiError } from './http';
 
 try {
   const post = await postsService.getById(999999);
 } catch (error) {
-  if (axios.isAxiosError(error)) {
-    error.response?.status; // 404
-    error.response?.data;   // { detail: 'Not found.' }
-    // error.response нет — значит, сервер не ответил (нет сети, таймаут)
+  if (error instanceof ApiError) {
+    error.status; // 404
+    error.data;   // { detail: 'Not found.' }
+  } else if (error instanceof DOMException && error.name === 'AbortError') {
+    // запрос отменили сами через AbortController — это не ошибка
+  } else {
+    // TypeError: Failed to fetch — сервер не ответил (нет сети, CORS)
   }
 }
 ```
+
+| Что пришло в `catch`        | Что случилось                         |
+| --------------------------- | ------------------------------------- |
+| `ApiError`                  | сервер ответил `4xx` / `5xx`          |
+| `DOMException` `AbortError` | мы сами отменили запрос               |
+| `TypeError`                 | ответа нет: сеть, CORS, сервер лежит  |
 
 ---
 
@@ -3075,14 +3137,14 @@ pm.environment.set('access', pm.response.json().access);
 
 ## 7.5. Получаем данные с API
 
-Соберём хук, который грузит посты через axios. Он показывает всё, что нужно при загрузке данных: состояние загрузки, ошибку и отмену старого запроса.
+Соберём хук, который грузит посты через наш `postsService`. Он показывает всё, что нужно при загрузке данных: состояние загрузки, ошибку и отмену старого запроса.
 
 `src/hooks/usePosts.ts`
 
 ```ts
 import { useEffect, useState } from 'react';
-import axios from 'axios';
 import { postsService, type Paginated, type PostsParams } from '../api/posts';
+import { ApiError } from '../api/http';
 import type { Post } from '../types/post';
 
 export const usePosts = (params: PostsParams) => {
@@ -3102,8 +3164,8 @@ export const usePosts = (params: PostsParams) => {
       .getList({ limit, offset, search, ordering, author__course_group }, controller.signal)
       .then(setData)
       .catch((err) => {
-        if (axios.isCancel(err)) return; // запрос отменили сами — это не ошибка
-        setError(axios.isAxiosError(err) ? `Ошибка ${err.response?.status ?? 'сети'}` : 'Что-то пошло не так');
+        if (controller.signal.aborted) return; // запрос отменили сами — это не ошибка
+        setError(err instanceof ApiError ? `Ошибка ${err.status}` : 'Нет соединения с сервером');
       })
       .finally(() => {
         if (!controller.signal.aborted) setIsLoading(false);
@@ -3141,52 +3203,10 @@ const { data, isLoading, isError } = useBlogPostsListQuery({ limit: 10, ordering
 | Когда                                          | Чем грузим                    |
 | ---------------------------------------------- | ----------------------------- |
 | Проект с Redux Toolkit (наш блог)              | RTK Query                     |
-| Проект без Redux, простой запрос               | axios + `useEffect`           |
-| Код не в компоненте (скрипт, утилита)          | axios / `fetch`               |
+| Проект без Redux, простой запрос               | `request` + `useEffect`       |
+| Код не в компоненте (скрипт, утилита)          | `request` / `fetch`           |
 
-Можно и совместить: RTK Query будет отправлять запросы **через наш axios-экземпляр** с его interceptors. Для этого заменяем `fetchBaseQuery` на свою функцию:
-
-`src/store/api/axiosBaseQuery.ts`
-
-```ts
-import type { BaseQueryFn } from '@reduxjs/toolkit/query';
-import axios, { type AxiosRequestConfig } from 'axios';
-import { http } from '../../api/http';
-
-type Args = {
-  url: string;
-  method?: AxiosRequestConfig['method'];
-  body?: unknown;
-  params?: AxiosRequestConfig['params'];
-};
-
-type ApiError = { status?: number; data?: unknown };
-
-export const axiosBaseQuery: BaseQueryFn<Args, unknown, ApiError> = async ({ url, method = 'GET', body, params }) => {
-  try {
-    const res = await http({ url, method, data: body, params });
-    return { data: res.data };
-  } catch (err) {
-    if (axios.isAxiosError(err)) {
-      return { error: { status: err.response?.status, data: err.response?.data } };
-    }
-    return { error: { data: String(err) } };
-  }
-};
-```
-
-`src/store/api/baseApi.ts`
-
-```ts
-export const baseApi = createApi({
-  reducerPath: 'api',
-  baseQuery: axiosBaseQuery, // вместо fetchBaseQuery({ baseUrl, prepareHeaders })
-  tagTypes: ['blog'],
-  endpoints: () => ({}),
-});
-```
-
-Сгенерированный `blogApi.generated.ts` менять не надо: он передаёт `url`, `method`, `body`, `params` — ровно то, что принимает `axiosBaseQuery`.
+> Внутри RTK Query тоже `fetch`: `fetchBaseQuery({ baseUrl, prepareHeaders })` — такая же обёртка, как наш `request`. Общий адрес, токен в заголовке, разбор JSON и ошибки по коду ответа.
 
 ---
 
@@ -3236,8 +3256,8 @@ export const baseApi = createApi({
 const search = encodeURIComponent('Основы');
 fetch(`https://studapi.teachmeskills.by/blog/posts/?search=${search}&ordering=-date`);
 
-// 2. axios — объектом, кодирует сам
-http.get('/blog/posts/', { params: { search: 'Основы', ordering: '-date' } });
+// 2. наш request (7.3) — объектом, кодирует сам
+request('/blog/posts/', { params: { search: 'Основы', ordering: '-date' } });
 
 // 3. RTK Query (сгенерированный хук) — имена в camelCase!
 useBlogPostsListQuery({ search: 'Основы', ordering: '-date', authorCourseGroup: 1 });
@@ -3715,13 +3735,13 @@ POST /auth/users/activation/
 ## 7.11. Частые ошибки
 
 - **Фильтруем на фронтенде** через `posts.filter(...)` — ищем только среди 10 загруженных постов, а не среди всех 1418. Поиск и фильтр — параметрами запроса.
-- **Ждём, что `fetch` упадёт на `404`** — не упадёт. Проверяйте `response.ok`. axios и RTK Query ошибку дают сами.
+- **Ждём, что `fetch` упадёт на `404`** — не упадёт. Проверяйте `response.ok`. Наш `request` и RTK Query ошибку дают сами.
 - **Не сбросили страницу после смены фильтра** — остались на странице 50, а постов по запросу 17: пустой экран.
 - **Перепутали `offset` и номер страницы**: `offset: page` вместо `offset: (page - 1) * LIMIT`.
 - **Запрос на каждую букву** — нет debounce. Сервер получает лишнюю нагрузку, ответы приходят вперемешку.
 - **В зависимостях `useEffect` объект `params`** — он новый на каждой отрисовке, запросы идут бесконечно. Кладите в зависимости примитивы.
 - **Нет отмены запроса** — при быстром вводе на экране остаётся ответ на старый поиск. Используйте `AbortController` (или RTK Query — он делает это сам).
-- **`Content-Type: multipart/form-data` руками** для `FormData` — пропадает `boundary`, сервер не видит файл. Не указывайте его: браузер и axios поставят сами.
+- **`Content-Type: multipart/form-data` руками** для `FormData` — пропадает `boundary`, сервер не видит файл. Не указывайте его: браузер поставит сам.
 - **Кириллица в адресе без кодирования** — собирая строку руками, оборачивайте значения в `encodeURIComponent` или используйте `params` / `buildQs`.
 - **`ordering` с опечаткой** — сервер молча игнорирует неизвестное поле, ошибки не будет, просто порядок не тот.
 - **Сгенерированному хуку передали `author__course_group`** — у него имя `authorCourseGroup`. Имена параметров хука смотрите в `blogApi.generated.ts`.
@@ -4993,3 +5013,1343 @@ src/
 - **OAuth без `state`** — злоумышленник может подсунуть свой `code`, и пользователь войдёт в чужой аккаунт.
 - **Implicit flow в новом проекте** — устарел. Для SPA — Authorization Code + PKCE.
 - **`client_secret` в коде фронтенда** — любой увидит его в DevTools. Секрет живёт только на бэкенде, фронтенду хватает PKCE.
+
+---
+
+# Глава 9. Авторизация. Часть 2
+
+## 9.1. Что делаем в уроке
+
+В главе 8 мы научились входить и сохранять токены. Теперь собираем весь путь пользователя от регистрации до личного кабинета и доводим до ума обновление токена:
+
+```none
+/register      POST /auth/users/                       → 201, письмо на почту
+      ↓
+письмо         ссылка /activate/:uid/:token
+      ↓
+/activate      POST /auth/users/activation/             → 204
+      ↓
+/login         POST /auth/jwt/create/                   → { access, refresh }
+      ↓
+шапка          GET /auth/users/me/                      → { id, username, email } → кэш RTK Query
+      ↓
+/profile       PATCH /auth/users/me/, POST /auth/users/set_password/
+      ↓
+access истёк   POST /auth/jwt/refresh/                  → новый access, пользователь ничего не заметил
+```
+
+Новые эндпоинты урока ([Swagger, раздел auth](https://studapi.teachmeskills.by/api/schema/swagger-ui/#/auth)). Хуки для них уже сгенерированы в 8.7 шаблоном `/^authUsers/`:
+
+| Запрос                              | Тело                                    | Ответ                          | Хук                                         |
+| ----------------------------------- | --------------------------------------- | ------------------------------ | ------------------------------------------- |
+| `GET /auth/users/me/`               | —                                       | `200 { id, username, email }`  | `useAuthUsersMeRetrieveQuery`               |
+| `PATCH /auth/users/me/`             | `{ username }`                          | `200 { id, username, email }`  | `useAuthUsersMePartialUpdateMutation`       |
+| `POST /auth/users/set_password/`    | `{ current_password, new_password }`    | `204`, `400` — ошибки по полям | `useAuthUsersSetPasswordCreateMutation`     |
+| `POST /auth/users/resend_activation/` | `{ email }`                           | `204`                          | `useAuthUsersResendActivationCreateMutation` |
+| `GET /blog/posts/my_posts/`         | —                                       | `200 { count, results }`       | `useBlogPostsMyPostsListQuery` (домашка)    |
+
+План:
+
+1. Доработать регистрацию и активацию: после активации — сразу на вход, на входе — «письмо не пришло?».
+2. После входа загрузить текущего пользователя через RTK Query.
+3. Меню пользователя в шапке и страница «Личный кабинет».
+4. Упростить обновление токена: один запрос обновляет, остальные ждут — с помощью mutex.
+
+---
+
+## 9.2. Регистрация и активация через email
+
+### Как это устроено на сервере
+
+Наш сервер использует библиотеку **Djoser** (Django). Почту отправляет сервер, фронтенд только показывает формы:
+
+```none
+Фронтенд                          Сервер                               Почта
+────────                          ──────                               ─────
+POST /auth/users/  ───────────→   создаёт пользователя is_active=false
+                                  генерирует uid и token
+                                  отправляет письмо  ────────────────→  «Активируйте аккаунт:
+                   ←───────────   201 { id, username, email }            .../activate/Ng/atj1td-…»
+«Проверьте почту»
+                                                                         пользователь жмёт ссылку
+/activate/Ng/atj1td-…  ←──────────────────────────────────────────────── (меняем домен на localhost, 7.10)
+POST /auth/users/activation/ { uid, token }
+                   ───────────→   проверяет token, is_active=true
+                   ←───────────   204
+«Аккаунт активирован» → /login
+```
+
+| Что                  | Что значит                                                                 |
+| -------------------- | -------------------------------------------------------------------------- |
+| `uid`                | `id` пользователя в base64: `Ng` → `atob('Ng==')` → `'6'`                  |
+| `token`              | одноразовая подпись: перестаёт работать после активации или через несколько дней |
+| `is_active=false`    | пока аккаунт не активен, `POST /auth/jwt/create/` отвечает `401`, как на неверный пароль |
+
+Отсюда две проблемы, которые решим:
+
+1. После активации пользователь видит «Аккаунт активирован» и кнопку «На главную». Логичнее сразу вести на вход и показать там, что всё получилось.
+2. Пользователь потерял письмо или не открыл его, пытается войти — и видит «Неверный email или пароль». Он уверен, что пароль верный, и не понимает, что делать. Дадим ему отправить письмо ещё раз прямо со страницы входа.
+
+### После активации — на вход
+
+В `ActivatePage` (7.10) меняем кнопку: при успехе ведём на `/login` и передаём в `state` флаг `activated`.
+
+`src/pages/ActivatePage/index.tsx`
+
+```tsx
+import { PATHS } from '../../paths';
+
+// ...вместо кнопки «На главную»
+{isSuccess || isAlreadyActive ? (
+  <Button component={Link} to={PATHS.login()} state={{ activated: true }} variant="contained">
+    Войти
+  </Button>
+) : (
+  isError && <Button component={Link} to="/">На главную</Button>
+)}
+```
+
+`state` мы уже передавали в `ProtectedRoute` (8.6): данные едут вместе с переходом, но не видны в адресе. `LoginPage` прочитает их через `useLocation()`.
+
+### «Письмо не пришло?» — диалог
+
+Отдельный компонент: кнопка-ссылка, по нажатию открывается MUI `Dialog` с полем email.
+
+`src/components/ResendActivationDialog/ResendActivationDialog.tsx`
+
+```tsx
+import { useState, type FormEvent } from 'react';
+import {
+  Alert, Button, Dialog, DialogActions, DialogContent, DialogContentText,
+  DialogTitle, TextField,
+} from '@mui/material';
+import { useAuthUsersResendActivationCreateMutation } from '../../store/api/blogApi.generated';
+
+interface ResendActivationDialogProps {
+  defaultEmail?: string; // подставим то, что пользователь уже ввёл в форме входа
+}
+
+export const ResendActivationDialog = ({ defaultEmail = '' }: ResendActivationDialogProps) => {
+  const [open, setOpen] = useState(false);
+  const [email, setEmail] = useState(defaultEmail);
+
+  // POST /auth/users/resend_activation/ { email } → 204
+  const [resend, { isLoading, isSuccess, isError, reset }] =
+    useAuthUsersResendActivationCreateMutation();
+
+  const handleOpen = () => {
+    setEmail(defaultEmail);
+    reset(); // сбрасываем isSuccess / isError от прошлого раза
+    setOpen(true);
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    try {
+      await resend({ sendEmailResetRequest: { email } }).unwrap();
+    } catch {
+      // покажет isError
+    }
+  };
+
+  return (
+    <>
+      <Button size="small" onClick={handleOpen} sx={{ justifySelf: 'start', px: 0 }}>
+        Не пришло письмо активации?
+      </Button>
+
+      <Dialog open={open} onClose={() => setOpen(false)} fullWidth maxWidth="xs">
+        <form onSubmit={handleSubmit}>
+          <DialogTitle>Отправить письмо ещё раз</DialogTitle>
+          <DialogContent sx={{ display: 'grid', gap: 2 }}>
+            <DialogContentText>
+              Укажите email, на который регистрировались. Ссылка из нового письма активирует аккаунт.
+            </DialogContentText>
+            <TextField
+              label="Email"
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+              autoFocus
+            />
+            {isSuccess && (
+              <Alert severity="success">
+                Если такой аккаунт есть и он ещё не активен, письмо уже в пути. Проверьте «Спам».
+              </Alert>
+            )}
+            {isError && <Alert severity="error">Не удалось отправить. Проверьте email.</Alert>}
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setOpen(false)}>Закрыть</Button>
+            <Button type="submit" variant="contained" disabled={isLoading || isSuccess}>
+              Отправить
+            </Button>
+          </DialogActions>
+        </form>
+      </Dialog>
+    </>
+  );
+};
+```
+
+Что здесь важно:
+
+1. **`<form>` внутри `Dialog`** оборачивает и поле, и кнопки — тогда `type="submit"` и Enter в поле работают как в обычной форме.
+2. **`reset()`** у mutation сбрасывает её флаги. Без него при втором открытии диалога сразу будет висеть «письмо уже в пути».
+3. **Осторожный текст успеха.** Сервер может ответить `204` и на email, которого нет в базе: так никто не узнает, зарегистрирован ли человек на сайте. Поэтому пишем «если такой аккаунт есть».
+4. **`autoFocus`** — курсор сразу в поле, MUI сам вернёт фокус на кнопку после закрытия.
+
+### LoginPage: сообщение после активации и подсказка при 401
+
+`src/pages/LoginPage/index.tsx`
+
+```tsx
+import { useState, type FormEvent } from 'react';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router';
+import { Alert, Box, Button, TextField, Typography } from '@mui/material';
+import { useAuthJwtCreateCreateMutation } from '../../store/api/blogApi.generated';
+import { useAuth } from '../../context/AuthContext';
+import { ResendActivationDialog } from '../../components/ResendActivationDialog/ResendActivationDialog';
+import { PATHS } from '../../paths';
+
+interface LoginLocationState {
+  from?: string;       // кладёт ProtectedRoute (8.6)
+  activated?: boolean; // кладёт ActivatePage (9.2)
+}
+
+export const LoginPage = () => {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { isAuth, login } = useAuth();
+
+  const state = location.state as LoginLocationState | null;
+  const from = state?.from ?? '/';
+
+  const [createToken, { isLoading, isError }] = useAuthJwtCreateCreateMutation();
+
+  if (isAuth) return <Navigate to={from} replace />;
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    try {
+      const { access, refresh } = await createToken({
+        tokenObtainPairRequest: { email, password },
+      }).unwrap();
+
+      login(access, refresh);
+      navigate(from, { replace: true });
+    } catch {
+      // ошибку покажет isError
+    }
+  };
+
+  return (
+    <Box component="form" onSubmit={handleSubmit} sx={{ display: 'grid', gap: 2, maxWidth: 360, py: 2, mx: 'auto' }}>
+      <Typography variant="h4">Вход</Typography>
+
+      {state?.activated && !isError && (
+        <Alert severity="success">Аккаунт активирован. Войдите с email и паролем.</Alert>
+      )}
+
+      <TextField label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+      <TextField
+        label="Пароль"
+        type="password"
+        value={password}
+        onChange={(e) => setPassword(e.target.value)}
+      />
+
+      {isError && (
+        <Alert severity="error">
+          Неверный email или пароль. Если вы только что зарегистрировались — сначала
+          активируйте аккаунт по ссылке из письма.
+        </Alert>
+      )}
+      {/* показываем после неудачной попытки: email уже введён, подставим его в диалог */}
+      {isError && <ResendActivationDialog defaultEmail={email} />}
+
+      <Button type="submit" variant="contained" disabled={isLoading}>
+        Войти
+      </Button>
+      <Typography variant="body2">
+        Нет аккаунта? <Link to={PATHS.register()}>Зарегистрироваться</Link>
+      </Typography>
+    </Box>
+  );
+};
+```
+
+Сервер отвечает `401` одинаково и на неверный пароль, и на неактивный аккаунт — различить их мы не можем. Поэтому текст ошибки называет обе причины, а кнопка «Не пришло письмо?» появляется только после неудачной попытки, чтобы не мешать тем, у кого всё в порядке.
+
+> `ResendActivationDialog` можно поставить и на экран «Проверьте почту» в `RegisterPage` (8.7) вместо кнопки повторной отправки — передайте туда `defaultEmail={formik.values.email}`.
+
+---
+
+## 9.3. Авторизация: текущий пользователь
+
+### Зачем запрашивать пользователя
+
+В `access`-токене есть только `user_id` (8.3). Для шапки нужны имя и email, для «Моих постов» и проверки «это мой пост?» — `id`. Всё это отдаёт `GET /auth/users/me/` — «кто я по этому токену»:
+
+```json
+{ "username": "artur", "id": 6, "email": "artur@example.com" }
+```
+
+Свой slice для пользователя не заводим: ответ и так лежит в Redux — в кэше RTK Query (`state.api`). Любой компонент получает его тем же хуком `useAuthUsersMeRetrieveQuery`, а RTK Query отправит один запрос на всех и раздаст ответ из кэша.
+
+### Тег `auth` в baseApi
+
+Сгенерированные эндпоинты `/auth/users/me/` помечены тегом `auth`: `GET` его **даёт** (`providesTags`), `PATCH` — **сбрасывает** (`invalidatesTags`). Чтобы теги работали, тип тега нужно объявить:
+
+`src/store/api/baseApi.ts`
+
+```ts
+export const baseApi = createApi({
+  // ...
+  tagTypes: ['blog', 'auth'],
+});
+```
+
+Теперь после `PATCH /auth/users/me/` RTK Query сам перезапросит `GET /auth/users/me/`, и новое имя появится везде, где используется пользователь.
+
+### Хук useCurrentUser
+
+Чтобы не повторять в каждом компоненте `skip` и разбор ответа, оборачиваем запрос в свой хук:
+
+`src/hooks/useCurrentUser.ts`
+
+```ts
+import { useAuth } from '../context/AuthContext';
+import { useAuthUsersMeRetrieveQuery } from '../store/api/blogApi.generated';
+
+// Текущий пользователь из кэша RTK Query: GET /auth/users/me/
+export const useCurrentUser = () => {
+  const { isAuth } = useAuth();
+
+  // skip: гостю /me/ не нужен — сервер всё равно ответит 401
+  const { data: user, isLoading, isError } = useAuthUsersMeRetrieveQuery(undefined, {
+    skip: !isAuth,
+  });
+
+  return { user, isLoading, isError };
+};
+```
+
+Что здесь важно:
+
+1. **`skip: !isAuth`** — пока пользователь не вошёл, запрос не отправляется. Как только `login()` сохранит токены, `isAuth` станет `true`, и запрос уйдёт сам.
+2. **После выхода `user` сам станет `undefined`.** Когда `skip` снова `true`, хук возвращает пустое состояние без `data`. Это работает и для кнопки «Выйти», и когда `baseApi` удалил токены из-за истёкшего `refresh` (8.6): в обоих случаях `isAuth` становится `false`.
+3. **Первый аргумент `undefined`** — у `/me/` нет параметров, но аргумент обязателен, иначе некуда передать второй — настройки.
+4. **Хук можно вызывать в нескольких компонентах.** RTK Query отправит один запрос и раздаст ответ всем.
+5. **`resetApiState()` при выходе** (8.6) удаляет и пользователя из кэша — следующий вошедший не увидит чужое имя даже на мгновение.
+
+Поток целиком:
+
+```none
+LoginPage → login(access, refresh) → isAuth = true
+        ↓ skip: false
+useAuthUsersMeRetrieveQuery → GET /auth/users/me/  (Bearer access)
+        ↓ 200 { id, username, email }
+кэш RTK Query: state.api.queries['authUsersMeRetrieve(undefined)']
+        ↓
+UserMenu, ProfilePage: const { user } = useCurrentUser()
+```
+
+### Меню пользователя в шапке
+
+Вместо одной кнопки «Выйти» — аватар с первой буквой имени и меню: «Личный кабинет», «Мои посты», «Выйти».
+
+`src/components/Header/UserMenu.tsx`
+
+```tsx
+import { useState } from 'react';
+import { Link } from 'react-router';
+import {
+  Avatar, Box, Divider, IconButton, ListItemIcon, Menu, MenuItem, Skeleton, Tooltip, Typography,
+} from '@mui/material';
+import PersonIcon from '@mui/icons-material/Person';
+import ArticleIcon from '@mui/icons-material/Article';
+import LogoutIcon from '@mui/icons-material/Logout';
+import { useAuth } from '../../context/AuthContext';
+import { useCurrentUser } from '../../hooks/useCurrentUser';
+import { useAppDispatch } from '../../store/hooks';
+import { baseApi } from '../../store/api/baseApi';
+import { PATHS } from '../../paths';
+
+export const UserMenu = () => {
+  // элемент, к которому «прилипает» меню; null — меню закрыто
+  const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
+  const { logout } = useAuth();
+  const { user, isLoading } = useCurrentUser();
+  const dispatch = useAppDispatch();
+
+  const close = () => setAnchorEl(null);
+
+  const handleLogout = () => {
+    close();
+    logout();
+    dispatch(baseApi.util.resetApiState()); // кэш прошлого пользователя (8.6)
+  };
+
+  if (isLoading) return <Skeleton variant="circular" width={32} height={32} />;
+
+  return (
+    <>
+      <Tooltip title="Аккаунт">
+        <IconButton onClick={(e) => setAnchorEl(e.currentTarget)} size="small">
+          <Avatar sx={{ width: 32, height: 32, bgcolor: 'primary.main', fontSize: 16 }}>
+            {user?.username.charAt(0).toUpperCase() ?? '?'}
+          </Avatar>
+        </IconButton>
+      </Tooltip>
+
+      <Menu
+        anchorEl={anchorEl}
+        open={Boolean(anchorEl)}
+        onClose={close}
+        // меню открывается под аватаром, прижато к правому краю
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+        transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+      >
+        <Box sx={{ px: 2, py: 1 }}>
+          <Typography sx={{ fontWeight: 600 }}>{user?.username}</Typography>
+          <Typography variant="body2" color="text.secondary">{user?.email}</Typography>
+        </Box>
+        <Divider />
+        <MenuItem component={Link} to={PATHS.profile()} onClick={close}>
+          <ListItemIcon><PersonIcon fontSize="small" /></ListItemIcon>
+          Личный кабинет
+        </MenuItem>
+        <MenuItem component={Link} to={PATHS.myPosts()} onClick={close}>
+          <ListItemIcon><ArticleIcon fontSize="small" /></ListItemIcon>
+          Мои посты
+        </MenuItem>
+        <Divider />
+        <MenuItem onClick={handleLogout}>
+          <ListItemIcon><LogoutIcon fontSize="small" /></ListItemIcon>
+          Выйти
+        </MenuItem>
+      </Menu>
+    </>
+  );
+};
+```
+
+`src/components/Header/IsAuthToggle.tsx`
+
+```tsx
+import { IconButton, Tooltip } from '@mui/material';
+import LoginIcon from '@mui/icons-material/Login';
+import { Link } from 'react-router';
+import { useAuth } from '../../context/AuthContext';
+import { UserMenu } from './UserMenu';
+import { PATHS } from '../../paths';
+
+export const IsAuthToggle = () => {
+  const { isAuth } = useAuth();
+
+  if (isAuth) return <UserMenu />;
+
+  return (
+    <Tooltip title="Войти">
+      <IconButton color="inherit" component={Link} to={PATHS.login()}>
+        <LoginIcon />
+      </IconButton>
+    </Tooltip>
+  );
+};
+```
+
+| MUI                      | Зачем                                                                  |
+| ------------------------ | ---------------------------------------------------------------------- |
+| `Menu` + `anchorEl`      | всплывающее меню. Открыто, пока `anchorEl` не `null`; клик мимо или Esc вызывают `onClose` |
+| `MenuItem component={Link}` | пункт меню — настоящая ссылка: работает Ctrl+клик и «открыть в новой вкладке» |
+| `ListItemIcon`           | иконка слева с правильным отступом                                     |
+| `Avatar`                 | круг с буквой или картинкой (`src`)                                    |
+| `Skeleton variant="circular"` | серый круг-заглушка, пока грузится пользователь                    |
+
+`src/paths.ts`
+
+```ts
+export const PATHS = {
+  // ...
+  login: () => '/login',
+  register: () => '/register',
+  profile: () => '/profile',
+  myPosts: () => '/my-posts',
+};
+```
+
+---
+
+## 9.4. Личный кабинет
+
+Страница `/profile` с двумя вкладками MUI `Tabs`: «Профиль» — данные и смена имени, «Безопасность» — смена пароля. В прошлом уроке мы писали вкладки сами (`components/Tabs`), теперь берём готовые из MUI.
+
+### Ошибки сервера — в общий файл
+
+Разбор ошибок `400` из `RegisterPage` (8.7) понадобится ещё в двух формах. Выносим его:
+
+`src/shared/serverErrors.ts`
+
+```ts
+// Ошибки валидации от сервера: { email: ['...'], password: ['...', '...'] }
+export type ServerErrors = Partial<Record<string, string[]>>;
+
+export const getServerErrors = (error: unknown): ServerErrors | null => {
+  const { status, data } = (error ?? {}) as { status?: number; data?: unknown };
+  return status === 400 && data && typeof data === 'object' ? (data as ServerErrors) : null;
+};
+
+// Ошибка одного поля строкой — для helperText
+export const getFieldError = (error: unknown, field: string) =>
+  getServerErrors(error)?.[field]?.join(' ');
+```
+
+В `RegisterPage` удаляем свои `ServerErrors` и `getServerErrors` и импортируем отсюда.
+
+### Вкладка «Профиль»
+
+`src/pages/ProfilePage/ProfileInfo.tsx`
+
+```tsx
+import { useState, type FormEvent } from 'react';
+import {
+  Avatar, Box, Button, Card, CardContent, Chip, Snackbar, Stack, TextField, Typography,
+} from '@mui/material';
+import {
+  useAuthUsersMePartialUpdateMutation,
+  type UserRead,
+} from '../../store/api/blogApi.generated';
+import { getFieldError } from '../../shared/serverErrors';
+
+interface ProfileInfoProps {
+  user: UserRead;
+}
+
+export const ProfileInfo = ({ user }: ProfileInfoProps) => {
+  const [username, setUsername] = useState(user.username);
+
+  // PATCH /auth/users/me/ { username } → 200 { id, username, email }
+  const [updateMe, { isLoading, isSuccess, error, reset }] = useAuthUsersMePartialUpdateMutation();
+
+  const usernameError = getFieldError(error, 'username');
+  const isChanged = username.trim() !== user.username;
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    try {
+      await updateMe({ patchedUserRequest: { username: username.trim() } }).unwrap();
+      // тег auth сбросился → RTK Query перезапросит /me/ — шапка покажет новое имя
+    } catch {
+      // ошибку покажет usernameError
+    }
+  };
+
+  return (
+    <Card variant="outlined">
+      <CardContent sx={{ display: 'grid', gap: 3 }}>
+        <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
+          <Avatar sx={{ width: 64, height: 64, fontSize: 28, bgcolor: 'primary.main' }}>
+            {user.username.charAt(0).toUpperCase()}
+          </Avatar>
+          <Box>
+            <Typography variant="h6">{user.username}</Typography>
+            <Typography color="text.secondary">{user.email}</Typography>
+            <Chip label={`ID ${user.id}`} size="small" sx={{ mt: 0.5 }} />
+          </Box>
+        </Stack>
+
+        <Box
+          component="form"
+          onSubmit={handleSubmit}
+          sx={{ display: 'flex', gap: 2, alignItems: 'flex-start', flexWrap: 'wrap' }}
+        >
+          <TextField
+            label="Имя пользователя"
+            size="small"
+            value={username}
+            onChange={(e) => {
+              setUsername(e.target.value);
+              reset(); // убираем ошибку сервера, пока пользователь исправляет
+            }}
+            error={Boolean(usernameError)}
+            helperText={usernameError ?? 'Латиница, цифры и @ . + - _'}
+            sx={{ flex: 1, minWidth: 220 }}
+          />
+          <Button type="submit" variant="contained" disabled={!isChanged || isLoading}>
+            Сохранить
+          </Button>
+        </Box>
+      </CardContent>
+
+      <Snackbar open={isSuccess} autoHideDuration={3000} onClose={reset} message="Имя сохранено" />
+    </Card>
+  );
+};
+```
+
+Что здесь важно:
+
+1. **`useState(user.username)`** — начальное значение поля берём из props один раз. Поэтому `ProfileInfo` рендерим, только когда пользователь уже загружен.
+2. **Шапка обновится сама.** `PATCH` сбрасывает тег `auth` → RTK Query перезапрашивает `GET /me/` → `UserMenu` и карточка перерисовались с новым именем. Ничего руками не обновляем.
+3. **Кнопка неактивна, пока имя не поменялось** — `isChanged`. Лишний запрос с тем же именем не уйдёт.
+4. **`Snackbar`** — всплывашка внизу экрана. Открыта, пока `isSuccess`; через 3 секунды вызывает `onClose`, а `reset()` сбрасывает `isSuccess`.
+5. **Email здесь не меняем.** Для этого у сервера отдельный путь с подтверждением по почте: `POST /auth/users/set_email/` с текущим паролем.
+
+### Вкладка «Безопасность»: смена пароля
+
+Три поля и правила, как в регистрации, — снова берём Formik (8.7).
+
+`src/pages/ProfilePage/ChangePasswordForm.tsx`
+
+```tsx
+import { useFormik, type FormikErrors } from 'formik';
+import { Alert, Box, Button, Card, CardContent, TextField, Typography } from '@mui/material';
+import { useAuthUsersSetPasswordCreateMutation } from '../../store/api/blogApi.generated';
+import { getServerErrors } from '../../shared/serverErrors';
+
+interface PasswordFormValues {
+  currentPassword: string;
+  newPassword: string;
+  newPasswordRepeat: string;
+}
+
+const validate = (values: PasswordFormValues) => {
+  const errors: FormikErrors<PasswordFormValues> = {};
+
+  if (!values.currentPassword) errors.currentPassword = 'Введите текущий пароль';
+
+  if (values.newPassword.length < 8) errors.newPassword = 'Не короче 8 символов';
+  else if (/^\d+$/.test(values.newPassword)) errors.newPassword = 'Пароль не может состоять только из цифр';
+  else if (values.newPassword === values.currentPassword) errors.newPassword = 'Новый пароль совпадает со старым';
+
+  if (values.newPasswordRepeat !== values.newPassword) errors.newPasswordRepeat = 'Пароли не совпадают';
+
+  return errors;
+};
+
+export const ChangePasswordForm = () => {
+  // POST /auth/users/set_password/ { current_password, new_password } → 204
+  const [setPassword] = useAuthUsersSetPasswordCreateMutation();
+
+  const formik = useFormik<PasswordFormValues>({
+    initialValues: { currentPassword: '', newPassword: '', newPasswordRepeat: '' },
+    validate,
+    onSubmit: async (values, { setErrors, setStatus, resetForm }) => {
+      setStatus(undefined);
+      try {
+        await setPassword({
+          setPasswordRequest: {
+            current_password: values.currentPassword,
+            new_password: values.newPassword,
+          },
+        }).unwrap();
+
+        // очищаем поля, а сообщение об успехе кладём в status
+        resetForm({ status: { type: 'success', text: 'Пароль изменён' } });
+      } catch (error) {
+        const serverErrors = getServerErrors(error);
+
+        if (!serverErrors) {
+          setStatus({ type: 'error', text: 'Не удалось сменить пароль. Попробуйте позже.' });
+          return;
+        }
+
+        // { "current_password": ["Invalid password."], "new_password": ["This password is too common."] }
+        setErrors({
+          currentPassword: serverErrors.current_password?.join(' '),
+          newPassword: serverErrors.new_password?.join(' '),
+        });
+      }
+    },
+  });
+
+  const errorText = (field: keyof PasswordFormValues) =>
+    formik.touched[field] ? formik.errors[field] : undefined;
+
+  const status = formik.status as { type: 'success' | 'error'; text: string } | undefined;
+
+  return (
+    <Card variant="outlined">
+      <CardContent>
+        <Box
+          component="form"
+          onSubmit={formik.handleSubmit}
+          noValidate
+          sx={{ display: 'grid', gap: 2, maxWidth: 360 }}
+        >
+          <Typography variant="h6">Смена пароля</Typography>
+          <TextField
+            label="Текущий пароль"
+            type="password"
+            autoComplete="current-password"
+            {...formik.getFieldProps('currentPassword')}
+            error={Boolean(errorText('currentPassword'))}
+            helperText={errorText('currentPassword')}
+          />
+          <TextField
+            label="Новый пароль"
+            type="password"
+            autoComplete="new-password"
+            {...formik.getFieldProps('newPassword')}
+            error={Boolean(errorText('newPassword'))}
+            helperText={errorText('newPassword') ?? 'Не короче 8 символов, не только цифры'}
+          />
+          <TextField
+            label="Повторите новый пароль"
+            type="password"
+            autoComplete="new-password"
+            {...formik.getFieldProps('newPasswordRepeat')}
+            error={Boolean(errorText('newPasswordRepeat'))}
+            helperText={errorText('newPasswordRepeat') ?? ' '}
+          />
+
+          {status && <Alert severity={status.type}>{status.text}</Alert>}
+
+          <Button type="submit" variant="contained" disabled={formik.isSubmitting}>
+            Сменить пароль
+          </Button>
+        </Box>
+      </CardContent>
+    </Card>
+  );
+};
+```
+
+1. **`resetForm({ status })`** — очищает поля и `touched` и сразу кладёт сообщение об успехе. Если сначала вызвать `setStatus`, а потом `resetForm()`, сообщение сотрётся.
+2. **`autoComplete`** подсказывает менеджеру паролей браузера, какое поле какое: `current-password` — подставить сохранённый, `new-password` — предложить сгенерировать.
+3. **Неверный текущий пароль — это `400`, а не `401`.** Токен в порядке, просто поле заполнено неправильно, поэтому ошибка приходит по полю `current_password`. Наш `baseApi` на `400` не реагирует, refresh не запускается.
+4. **Токены после смены пароля остаются рабочими** до своего `exp`: JWT не хранится на сервере (8.2). Если нужно «выкинуть» все устройства, это делается на бэкенде, например чёрным списком токенов.
+
+### Страница с вкладками
+
+`src/pages/ProfilePage/index.tsx`
+
+```tsx
+import { useState } from 'react';
+import { Alert, Box, Skeleton, Tab, Tabs, Typography } from '@mui/material';
+import { useCurrentUser } from '../../hooks/useCurrentUser';
+import { ProfileInfo } from './ProfileInfo';
+import { ChangePasswordForm } from './ChangePasswordForm';
+
+type ProfileTab = 'info' | 'security';
+
+export const ProfilePage = () => {
+  const [tab, setTab] = useState<ProfileTab>('info');
+  const { user, isError } = useCurrentUser();
+
+  if (isError) return <Alert severity="error">Не удалось загрузить профиль</Alert>;
+
+  return (
+    <Box sx={{ display: 'grid', gap: 2, py: 2, maxWidth: 640 }}>
+      <Typography variant="h4">Личный кабинет</Typography>
+
+      {/* value — какая вкладка активна; onChange получает value нажатой вкладки */}
+      <Tabs value={tab} onChange={(_, value: ProfileTab) => setTab(value)}>
+        <Tab value="info" label="Профиль" />
+        <Tab value="security" label="Безопасность" />
+      </Tabs>
+
+      {!user ? (
+        <Skeleton variant="rounded" height={180} />
+      ) : (
+        <>
+          {/* key: другой пользователь — новый компонент с новым useState */}
+          {tab === 'info' && <ProfileInfo key={user.id} user={user} />}
+          {tab === 'security' && <ChangePasswordForm />}
+        </>
+      )}
+    </Box>
+  );
+};
+```
+
+`src/App.tsx`
+
+```tsx
+import { ProfilePage } from './pages/ProfilePage';
+
+// внутри ProtectedRoute — гостю кабинет не нужен
+<Route element={<ProtectedRoute isAllowed={isAuth} />}>
+  <Route path={PATHS.posts()} element={<PostsPage />} />
+  <Route path={PATHS.post(':id')} element={<PostPage />} />
+  <Route path={PATHS.profile()} element={<ProfilePage />} />
+</Route>
+```
+
+| MUI                   | Зачем                                                                  |
+| --------------------- | ---------------------------------------------------------------------- |
+| `Tabs` + `Tab value`  | вкладки. Активная — та, чей `value` равен `value` у `Tabs`             |
+| `Card variant="outlined"` | карточка с рамкой вместо тени — спокойнее на странице настроек     |
+| `Chip`                | маленькая «плашка» для `ID`                                            |
+| `Skeleton variant="rounded"` | заглушка на месте карточки, пока грузится пользователь          |
+
+> Хотите, чтобы вкладка переживала F5 и на неё можно было дать ссылку — храните её в адресе: `/profile?tab=security` через `useSearchParams`, как фильтры в 7.8.
+
+---
+
+## 9.5. Рефреш токена, когда access истёк
+
+### Идея в одной схеме
+
+`access` живёт минуты (8.4). Когда он истекает, сервер отвечает `401`. Пользователя на логин не отправляем, а тихо меняем `refresh` на новый `access` и повторяем запрос:
+
+```none
+GET /blog/posts/my_posts/   Bearer <старый access>   → 401
+        ↓
+POST /auth/jwt/refresh/ { refresh }                   → 200 { access }  → сохраняем
+        ↓
+GET /blog/posts/my_posts/   Bearer <новый access>    → 200 ✓   (пользователь ничего не заметил)
+
+А если и refresh истёк:
+POST /auth/jwt/refresh/                               → 401  → удаляем токены → /login
+```
+
+Всего три правила:
+
+1. Обновляем только на `401` и только не на логине: `401` от `/auth/jwt/create/` — это неверный пароль.
+2. Повторяем исходный запрос **один** раз. Не получилось — не зацикливаемся.
+3. Токен обновляет **один** запрос, остальные ждут.
+
+### Проблема: несколько запросов сразу
+
+Страница «Мои посты» отправляет сразу несколько запросов: посты, пользователь `/me/`, группы. `access` истёк — все три получают `401`, и каждый бежит обновлять токен:
+
+```none
+без mutex                                   с mutex
+─────────                                   ───────
+posts  → 401 → refresh/ ─┐                  posts  → 401 → 🔒 refresh/ → 🔓 → повтор ✓
+me     → 401 → refresh/  ├─ 3 запроса!      me     → 401 → ждёт 🔒 ........ → повтор ✓
+groups → 401 → refresh/ ─┘                  groups → 401 → ждёт 🔒 ........ → повтор ✓
+```
+
+Три одинаковых `refresh/` — это лишняя нагрузка. А если сервер выдаёт новый `refresh` при каждом обновлении (ротация), второй запрос придёт со старым, уже недействительным `refresh`, получит `401` и разлогинит пользователя.
+
+### Mutex
+
+**Mutex** (mutual exclusion, «взаимное исключение») — замок, который в каждый момент держит только один. Как ключ от единственной примерочной: кто взял ключ — заходит, остальные ждут у двери, пока ключ не вернут.
+
+*Терминал*
+
+```bash
+npm install async-mutex
+```
+
+| Метод                    | Что делает                                                       |
+| ------------------------ | ---------------------------------------------------------------- |
+| `mutex.isLocked()`       | `true`, если замок сейчас кто-то держит                          |
+| `await mutex.acquire()`  | взять замок; возвращает функцию `release` — отпустить его        |
+| `await mutex.waitForUnlock()` | дождаться, пока замок отпустят, не беря его себе            |
+
+### baseApi с mutex
+
+Это и есть рецепт из документации RTK Query. Заменяем `baseQueryWithReauth` из 8.6 целиком: `refreshPromise` больше не нужен, его роль играет mutex.
+
+`src/store/api/baseApi.ts`
+
+```ts
+import {
+  createApi,
+  fetchBaseQuery,
+  type BaseQueryFn,
+  type FetchArgs,
+  type FetchBaseQueryError,
+} from '@reduxjs/toolkit/query/react';
+import { Mutex } from 'async-mutex';
+import { tokens } from '../../shared/tokens';
+
+// Обычный запрос: подставляет access в заголовок
+const rawBaseQuery = fetchBaseQuery({
+  baseUrl: 'https://studapi.teachmeskills.by',
+  prepareHeaders: (headers) => {
+    const access = tokens.getAccess();
+    if (access) {
+      headers.set('Authorization', `Bearer ${access}`);
+    }
+    return headers;
+  },
+});
+
+// Один замок на всё приложение
+const mutex = new Mutex();
+
+const baseQueryWithReauth: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError> = async (
+  args,
+  api,
+  extraOptions,
+) => {
+  // 1. Если прямо сейчас кто-то обновляет токен — ждём, чтобы не уйти со старым
+  await mutex.waitForUnlock();
+
+  // 2. Отправляем запрос
+  let result = await rawBaseQuery(args, api, extraOptions);
+
+  // 3. Не 401 — всё хорошо (или ошибка, которую рефреш не исправит)
+  if (result.error?.status !== 401) return result;
+
+  // 4. 401 на логине — это неверный пароль, обновлять нечего
+  const url = typeof args === 'string' ? args : args.url;
+  if (url.startsWith('/auth/jwt/')) return result;
+
+  if (!mutex.isLocked()) {
+    // 5а. Мы первые: берём замок и обновляем токен
+    const release = await mutex.acquire();
+    try {
+      const refresh = tokens.getRefresh();
+      const refreshResult = refresh
+        ? await rawBaseQuery(
+            { url: '/auth/jwt/refresh/', method: 'POST', body: { refresh } },
+            api,
+            extraOptions,
+          )
+        : null;
+
+      const data = refreshResult?.data as { access: string } | undefined;
+      if (data?.access) {
+        tokens.save(data.access); // новый access
+      } else {
+        tokens.clear(); // refresh нет или он истёк → AuthProvider отправит на /login
+      }
+    } finally {
+      release(); // отпускаем замок ВСЕГДА, даже если что-то упало
+    }
+  } else {
+    // 5б. Токен уже обновляет другой запрос — просто ждём
+    await mutex.waitForUnlock();
+  }
+
+  // 6. Повторяем исходный запрос один раз:
+  //    с новым access или, если refresh не удался, как гость (публичное пройдёт)
+  result = await rawBaseQuery(args, api, extraOptions);
+  return result;
+};
+
+export const baseApi = createApi({
+  reducerPath: 'api',
+  baseQuery: baseQueryWithReauth,
+  tagTypes: ['blog', 'auth'],
+  endpoints: () => ({}),
+});
+```
+
+Разбор по шагам:
+
+1. **`waitForUnlock()` в начале.** Запрос мог стартовать, когда обновление уже идёт. Тогда ждём и отправляем его сразу с новым `access`, без лишнего `401`.
+2. **Шаги 3–4 — ранний выход.** Всё, что не `401`, и `401` от логина возвращаем как есть. Дальше код работает только с «протухшим» токеном.
+3. **5а — первый получивший `401`** берёт замок и меняет `refresh` на новый `access`. Получилось — `tokens.save`. Нет — `tokens.clear()`, и `AuthProvider` услышит событие (8.6).
+4. **`try / finally`.** Если забыть `release()` или запрос упадёт с исключением, замок останется закрытым навсегда, и все запросы приложения будут вечно ждать. `finally` выполняется в любом случае.
+5. **5б — остальные** видят, что замок занят, и ждут. Сами `refresh/` не отправляют.
+6. **Повтор один раз.** Новый `401` после повтора уже не обрабатываем — бесконечного цикла нет.
+7. **Запрос на `/auth/jwt/refresh/` идёт через `rawBaseQuery`**, а не через `baseQueryWithReauth` — иначе обновление само полезло бы обновляться.
+
+Те же три запроса по времени:
+
+```none
+время →
+posts   ──401──🔒 POST refresh/ ──200── 🔓──повтор──200
+me      ───401──── waitForUnlock() ......... ──повтор──200
+groups  ── waitForUnlock() (шаг 1) ......... ──запрос──200   ← стартовал позже, 401 даже не получил
+```
+
+> Можно ещё обновлять токен **заранее**: перед запросом смотреть `exp` через `isTokenExpired(access)` (8.6) и, если истёк, сразу идти на `refresh/`. Так не будет даже одного `401` в Network. Но это оптимизация: схема выше и так работает, а `401` всё равно нужно обрабатывать — токен может быть испорчен или отозван при «живом» `exp`.
+
+### Как проверить
+
+1. **Один запрос.** В Local Storage меняем пару символов в `access` и обновляем «Мои посты». В Network: `my_posts/` → `401`, `refresh/` → `200`, снова `my_posts/` → `200`.
+2. **Несколько запросов.** Снова портим `access` и открываем страницу, где уходит несколько запросов сразу (`/posts`: посты + группы). `401` несколько, а `refresh/` — **один**.
+3. **Refresh истёк.** Портим и `access`, и `refresh`. `refresh/` → `401`, токены удалены, в шапке «Войти», нас перекинуло на `/login`.
+
+---
+
+## 9.6. Проверяем
+
+1. Регистрируемся, на экране «Проверьте почту» не открываем письмо. На `/login` вводим email и пароль — ошибка с подсказкой про активацию и кнопка «Не пришло письмо активации?».
+2. Жмём кнопку — в диалоге уже подставлен email. «Отправить» — в Network `resend_activation/` → `204`, приходит второе письмо.
+3. Открываем ссылку из письма на `localhost` — «Аккаунт активирован», кнопка «Войти». На `/login` — зелёное «Аккаунт активирован».
+4. Входим. В Network сразу после `create/` уходит `me/` → `200`. В Redux DevTools: `api/executeQuery/fulfilled`, в `state.api.queries` появился `authUsersMeRetrieve(undefined)`.
+5. В шапке — аватар с первой буквой имени. Меню: имя, email, «Личный кабинет», «Мои посты», «Выйти».
+6. «Личный кабинет»: карточка с именем, email и ID. Меняем имя → «Сохранить» → `PATCH me/` → `200`, сразу за ним `GET me/` → `200`, «Имя сохранено», буква в шапке поменялась без перезагрузки.
+7. Вводим имя с пробелом — ошибка сервера `400` под полем.
+8. «Безопасность»: неверный текущий пароль → `400`, ошибка под полем, refresh **не** вызывается. Верный → `204`, поля очистились, «Пароль изменён». Выходим и входим с новым паролем.
+9. Портим `access` в Local Storage и обновляем «Мои посты»: `my_posts/` → `401`, `refresh/` → `200`, снова `my_posts/` → `200`.
+10. Портим `access` и открываем `/posts`, где уходит несколько запросов сразу: `401` несколько, а `refresh/` — один.
+11. Портим `refresh` и `access`: `refresh/` → `401`, токены удалены, в шапке снова кнопка «Войти», нас перекинуло на `/login`.
+
+---
+
+## 9.7. Домашнее задание: «Мои посты»
+
+**Задача.** Запросить список своих постов, положить полученные посты в Redux, а после отрендерить на странице «Мои посты».
+
+Требования:
+
+1. Эндпоинт — [`GET /blog/posts/my_posts/`](https://studapi.teachmeskills.by/api/schema/swagger-ui/#/blog/blog_posts_my_posts_list). Работает только с токеном: гостю — `401`.
+2. Свой slice `myPosts`: список постов, общее количество (`count`), статус загрузки и ошибка.
+3. Страница `/my-posts` внутри `ProtectedRoute`, ссылка — в меню пользователя (уже есть в `UserMenu`).
+4. Посты рендерим из Redux через `useAppSelector`, а не из `data` хука.
+5. Состояния: загрузка (`Skeleton`), ошибка (`Alert`), пусто («У вас пока нет постов»), список (`Grid` из карточек MUI).
+6. Со звёздочкой: пагинация через MUI `Pagination` (параметры `limit` и `offset`, как в 7.7).
+
+Подсказки:
+
+- Хук уже сгенерирован: `useBlogPostsMyPostsListQuery({ limit, offset })`. Ответ такой же, как у списка постов: `{ count, next, previous, results }`.
+- Свой запрос в slice писать не нужно: RTK Query сам отправляет запрос и диспатчит экшены. Slice может их «поймать» матчерами (таблица ниже).
+- Своих постов может не быть — создайте пару в Swagger: `POST /blog/posts/` с токеном (Authorize).
+- Проверьте, что после выхода и входа другим пользователем не мелькают чужие посты.
+
+### Как положить ответ RTK Query в свой slice
+
+У каждого эндпоинта есть **матчеры** — функции, которые узнают его экшены:
+
+| Матчер                                      | Когда срабатывает            | `action.payload`         |
+| ------------------------------------------- | ---------------------------- | ------------------------ |
+| `blogApi.endpoints.X.matchPending`          | запрос ушёл                  | —                        |
+| `blogApi.endpoints.X.matchFulfilled`        | пришёл успешный ответ        | данные ответа            |
+| `blogApi.endpoints.X.matchRejected`         | ошибка                       | ошибка сервера           |
+
+Подписываемся на них в `extraReducers` — это reducers для **чужих** экшенов, которые slice не создавал сам:
+
+```ts
+extraReducers: (builder) => {
+  builder.addMatcher(blogApi.endpoints.blogPostsMyPostsList.matchFulfilled, (state, action) => {
+    // action.payload — ответ сервера: { count, next, previous, results }
+  });
+},
+```
+
+### Решение для самопроверки
+
+Сначала попробуйте сами, потом сверяйтесь.
+
+`src/store/myPostsSlice.ts`
+
+```ts
+import { createSlice } from '@reduxjs/toolkit';
+import { blogApi, type PostRead } from './api/blogApi.generated';
+import type { RootState } from './store';
+
+type Status = 'idle' | 'loading' | 'succeeded' | 'failed';
+
+interface MyPostsState {
+  items: PostRead[];
+  count: number;
+  status: Status;
+  error: string | null;
+}
+
+const initialState: MyPostsState = {
+  items: [],
+  count: 0,
+  status: 'idle',
+  error: null,
+};
+
+const { matchPending, matchFulfilled, matchRejected } = blogApi.endpoints.blogPostsMyPostsList;
+
+export const myPostsSlice = createSlice({
+  name: 'myPosts',
+  initialState,
+  reducers: {
+    // после выхода — к начальному состоянию
+    clearMyPosts: () => initialState,
+  },
+  extraReducers: (builder) => {
+    builder
+      .addMatcher(matchPending, (state) => {
+        state.status = 'loading';
+        state.error = null;
+      })
+      .addMatcher(matchFulfilled, (state, action) => {
+        state.status = 'succeeded';
+        state.items = action.payload.results ?? [];
+        state.count = action.payload.count ?? 0;
+      })
+      .addMatcher(matchRejected, (state, action) => {
+        // запрос отменили (ушли со страницы) — это не ошибка
+        if (action.meta.condition) return;
+        state.status = 'failed';
+        state.error = 'Не удалось загрузить посты';
+      });
+  },
+});
+
+export const { clearMyPosts } = myPostsSlice.actions;
+
+export const selectMyPosts = (state: RootState) => state.myPosts.items;
+export const selectMyPostsCount = (state: RootState) => state.myPosts.count;
+export const selectMyPostsStatus = (state: RootState) => state.myPosts.status;
+export const selectMyPostsError = (state: RootState) => state.myPosts.error;
+
+export default myPostsSlice.reducer;
+```
+
+`src/store/store.ts`
+
+```ts
+import myPostsReducer from './myPostsSlice';
+
+reducer: {
+  // ...
+  user: userReducer,
+  myPosts: myPostsReducer,
+  [baseApi.reducerPath]: baseApi.reducer,
+},
+```
+
+Карточка поста — на компонентах MUI:
+
+`src/pages/MyPostsPage/MyPostCard.tsx`
+
+```tsx
+import { Link } from 'react-router';
+import { Card, CardActionArea, CardContent, CardMedia, Chip, Typography } from '@mui/material';
+import type { PostRead } from '../../store/api/blogApi.generated';
+import { PATHS } from '../../paths';
+
+interface MyPostCardProps {
+  post: PostRead;
+}
+
+export const MyPostCard = ({ post }: MyPostCardProps) => (
+  <Card variant="outlined" sx={{ height: '100%' }}>
+    <CardActionArea component={Link} to={PATHS.post(String(post.id))} sx={{ height: '100%' }}>
+      {post.image && <CardMedia component="img" height="160" image={post.image} alt={post.title} />}
+      <CardContent sx={{ display: 'grid', gap: 1 }}>
+        <Chip label={`Урок ${post.lesson_num}`} size="small" sx={{ justifySelf: 'start' }} />
+        <Typography variant="h6">{post.title}</Typography>
+        <Typography variant="body2" color="text.secondary">
+          {post.description}
+        </Typography>
+        {post.date && (
+          <Typography variant="caption" color="text.secondary">
+            {new Date(post.date).toLocaleDateString('ru-RU')}
+          </Typography>
+        )}
+      </CardContent>
+    </CardActionArea>
+  </Card>
+);
+```
+
+`src/pages/MyPostsPage/index.tsx`
+
+```tsx
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
+import { Alert, Box, Button, Grid, Pagination, Skeleton, Typography } from '@mui/material';
+import { useBlogPostsMyPostsListQuery } from '../../store/api/blogApi.generated';
+import { useAppDispatch, useAppSelector } from '../../store/hooks';
+import { useAuth } from '../../context/AuthContext';
+import {
+  clearMyPosts,
+  selectMyPosts,
+  selectMyPostsCount,
+  selectMyPostsError,
+  selectMyPostsStatus,
+} from '../../store/myPostsSlice';
+import { MyPostCard } from './MyPostCard';
+import { PATHS } from '../../paths';
+
+const LIMIT = 6;
+
+export const MyPostsPage = () => {
+  const [page, setPage] = useState(1);
+  const { isAuth } = useAuth();
+  const dispatch = useAppDispatch();
+
+  // 1. Запрашиваем. Результат хука не используем — его поймает myPostsSlice
+  useBlogPostsMyPostsListQuery(
+    { limit: LIMIT, offset: (page - 1) * LIMIT },
+    // всегда идём на сервер: иначе из кэша fulfilled не придёт и slice не обновится
+    { refetchOnMountOrArgChange: true },
+  );
+
+  // 2. Рендерим из Redux
+  const posts = useAppSelector(selectMyPosts);
+  const count = useAppSelector(selectMyPostsCount);
+  const status = useAppSelector(selectMyPostsStatus);
+  const error = useAppSelector(selectMyPostsError);
+
+  // вышли из аккаунта — чужие посты в Redux не оставляем
+  useEffect(() => {
+    if (!isAuth) dispatch(clearMyPosts());
+  }, [isAuth, dispatch]);
+
+  const pagesCount = Math.ceil(count / LIMIT);
+  const isFirstLoad = status === 'idle' || (status === 'loading' && posts.length === 0);
+
+  return (
+    <Box sx={{ display: 'grid', gap: 3, py: 2 }}>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+        <Typography variant="h4">Мои посты</Typography>
+        {count > 0 && <Typography color="text.secondary">Всего: {count}</Typography>}
+      </Box>
+
+      {status === 'failed' && <Alert severity="error">{error}</Alert>}
+
+      {isFirstLoad && (
+        <Grid container spacing={2}>
+          {Array.from({ length: LIMIT }, (_, i) => (
+            <Grid key={i} size={{ xs: 12, sm: 6, md: 4 }}>
+              <Skeleton variant="rounded" height={280} />
+            </Grid>
+          ))}
+        </Grid>
+      )}
+
+      {status === 'succeeded' && posts.length === 0 && (
+        <Box sx={{ display: 'grid', gap: 2, justifyItems: 'start' }}>
+          <Typography>У вас пока нет постов.</Typography>
+          <Button component={Link} to={PATHS.posts()} variant="outlined">
+            Смотреть все посты
+          </Button>
+        </Box>
+      )}
+
+      {posts.length > 0 && (
+        // пока грузится следующая страница, старые карточки полупрозрачные
+        <Grid container spacing={2} sx={{ opacity: status === 'loading' ? 0.5 : 1 }}>
+          {posts.map((post) => (
+            <Grid key={post.id} size={{ xs: 12, sm: 6, md: 4 }}>
+              <MyPostCard post={post} />
+            </Grid>
+          ))}
+        </Grid>
+      )}
+
+      {pagesCount > 1 && (
+        <Pagination
+          count={pagesCount}
+          page={page}
+          onChange={(_, value) => setPage(value)}
+          sx={{ justifySelf: 'center' }}
+        />
+      )}
+    </Box>
+  );
+};
+```
+
+`src/App.tsx`
+
+```tsx
+import { MyPostsPage } from './pages/MyPostsPage';
+
+<Route element={<ProtectedRoute isAllowed={isAuth} />}>
+  {/* ... */}
+  <Route path={PATHS.profile()} element={<ProfilePage />} />
+  <Route path={PATHS.myPosts()} element={<MyPostsPage />} />
+</Route>
+```
+
+Что здесь важно:
+
+1. **Хук только запускает запрос.** Мы не берём из него `data`: ответ ловит `matchFulfilled` в slice, а страница читает Redux селекторами. Так и требует задание.
+2. **`action.meta.condition`** — RTK Query отменил запрос сам, потому что такой уже есть в кэше или он не нужен. Это не ошибка, статус не трогаем.
+3. **`refetchOnMountOrArgChange: true` обязателен.** Без него: открыли страницу 2, вернулись на 1 — она ещё в кэше, RTK Query на сервер не идёт и `fulfilled` **не диспатчит**. Slice так и держит посты страницы 2. С этой настройкой каждый заход и каждая смена страницы — новый запрос и новый `fulfilled`.
+4. **`Grid size={{ xs: 12, sm: 6, md: 4 }}`** — на телефоне одна колонка, на планшете две, на компьютере три.
+5. **`clearMyPosts` после выхода.** `resetApiState()` чистит только кэш RTK Query, а наш slice — обычный, его чистим сами. Можно сделать это и в `UserMenu` в `handleLogout`.
+6. **Рефреш работает сам.** Запрос идёт через `baseQueryWithReauth`: на `401` токен обновится, и запрос повторится (9.5).
+
+### Вариант через createAsyncThunk
+
+Если хочется запрос внутри Redux, без хука на странице, — `createAsyncThunk`. Чтобы не потерять обновление токена, thunk вызывает эндпоинт RTK Query через `initiate`, а не `fetch` напрямую:
+
+`src/store/myPostsSlice.ts`
+
+```ts
+import { createAsyncThunk } from '@reduxjs/toolkit';
+
+// thunk — функция, которую можно dispatch-ить; внутри любой async-код
+export const fetchMyPosts = createAsyncThunk(
+  'myPosts/fetch',
+  async (params: { limit: number; offset: number }, { dispatch, rejectWithValue }) => {
+    // subscribe: false — данные нужны один раз, в кэше их не держим
+    const request = dispatch(
+      blogApi.endpoints.blogPostsMyPostsList.initiate(params, { subscribe: false, forceRefetch: true }),
+    );
+    try {
+      return await request.unwrap(); // через baseQueryWithReauth → refresh сработает
+    } catch {
+      return rejectWithValue('Не удалось загрузить посты');
+    }
+  },
+);
+
+// в extraReducers вместо матчеров:
+builder
+  .addCase(fetchMyPosts.pending, (state) => { state.status = 'loading'; })
+  .addCase(fetchMyPosts.fulfilled, (state, action) => {
+    state.status = 'succeeded';
+    state.items = action.payload.results ?? [];
+    state.count = action.payload.count ?? 0;
+  })
+  .addCase(fetchMyPosts.rejected, (state, action) => {
+    state.status = 'failed';
+    state.error = action.payload as string;
+  });
+```
+
+На странице: `useEffect(() => { dispatch(fetchMyPosts({ limit: LIMIT, offset })) }, [dispatch, offset])`. Оба варианта засчитываются — главное, что посты лежат в slice и рендерятся из него.
+
+---
+
+## 9.8. Итоговая структура
+
+```
+package.json                        # + async-mutex
+src/
+├── shared/
+│   ├── jwt.ts                      # decodeJwt, isTokenExpired (8.6)
+│   ├── tokens.ts                   # save(access, refresh?) / clear (8.6)
+│   └── serverErrors.ts             # getServerErrors, getFieldError — ошибки 400 по полям
+├── hooks/
+│   └── useCurrentUser.ts           # useAuthUsersMeRetrieveQuery со skip: !isAuth
+├── store/
+│   ├── api/baseApi.ts              # 401 → refresh под mutex → повтор; tagTypes: blog, auth
+│   ├── myPostsSlice.ts             # домашка: items, count, status, error
+│   └── store.ts                    # + myPosts
+├── components/
+│   ├── ResendActivationDialog/     # Dialog: письмо активации ещё раз
+│   └── Header/
+│       ├── IsAuthToggle.tsx        # гость — «Войти», вошёл — UserMenu
+│       └── UserMenu.tsx            # Avatar + Menu: кабинет, мои посты, выйти
+└── pages/
+    ├── ActivatePage/               # успех → /login со state.activated
+    ├── LoginPage/                  # «Аккаунт активирован», подсказка и диалог при 401
+    ├── ProfilePage/
+    │   ├── index.tsx               # Tabs: Профиль / Безопасность
+    │   ├── ProfileInfo.tsx         # PATCH /auth/users/me/ — смена имени
+    │   └── ChangePasswordForm.tsx  # Formik, POST /auth/users/set_password/
+    └── MyPostsPage/                # домашка: Grid карточек из Redux + Pagination
+```
+
+---
+
+## 9.9. Частые ошибки
+
+- **Ждём от сервера «аккаунт не активирован»** — на вход неактивный аккаунт получает тот же `401`, что и неверный пароль. Текст ошибки называет обе причины, рядом — «Не пришло письмо?».
+- **Пишем «Письмо отправлено на этот email»** — сервер может ответить `204` и на несуществующий email. Пишем «если такой аккаунт есть».
+- **Не вызываем `reset()` у mutation** — при повторном открытии диалога или формы висит старый `isSuccess` или ошибка.
+- **Запрашиваем `/auth/users/me/` без `skip`** — гость получает `401`, а `baseApi` пытается обновить несуществующий токен.
+- **Ждём, что `resetApiState()` очистит свои slices** — он чистит только кэш RTK Query. `myPosts` чистим сами.
+- **Заводим slice для пользователя** — ответ `/me/` уже в Redux, в кэше RTK Query. Второй экземпляр тех же данных придётся синхронизировать руками: после `PATCH`, после выхода.
+- **`useState(user.username)` до загрузки пользователя** — начальное значение запомнится пустым. Рендерим форму, когда `user` уже есть, и даём `key={user.id}`.
+- **`setStatus` перед `resetForm()`** — `resetForm` сотрёт сообщение. Передаём его сразу: `resetForm({ status })`.
+- **Ловим неверный текущий пароль как `401`** — это `400` по полю `current_password`, токен ни при чём.
+- **`MenuItem` с `onClick={() => navigate(...)}`** вместо `component={Link}` — пропадает Ctrl+клик и «открыть в новой вкладке».
+- **Каждый запрос обновляет токен сам** — три `401` дают три `refresh/`, а при ротации refresh второй из них разлогинит пользователя. Обновляет один, остальные ждут mutex.
+- **`release()` не в `finally`** — если запрос обновления упал с исключением, замок не отпустят, и все запросы приложения повиснут навсегда.
+- **Нет `waitForUnlock()` в начале** — запрос, стартовавший во время обновления, уходит со старым токеном и получает лишний `401`.
+- **Refresh через `baseQueryWithReauth`** — запрос обновления сам пытается обновляться. Отправляем его через `rawBaseQuery`.
+- **Повторяем запрос в цикле** — повтор строго один раз, второй `401` возвращаем как есть.
+- **`new Mutex()` внутри функции** — у каждого запроса будет свой замок, и он ничего не защитит. Замок один, на уровне модуля.
+- **Не добавили `'auth'` в `tagTypes`** — сгенерированные эндпоинты `/me/` используют этот тег: TypeScript ругается, а после `PATCH /me/` шапка показывает старое имя.
+- **Берём посты из `data` хука в домашке** — задание просит рендерить из Redux: `useAppSelector(selectMyPosts)`.
+- **Slice из матчеров без `refetchOnMountOrArgChange`** — данные из кэша не дают `fulfilled`, и при возврате на прошлую страницу в slice остаются посты другой страницы.
+- **`matchRejected` без проверки `meta.condition`** — отменённый RTK Query запрос превращается в «Не удалось загрузить посты».
+- **`/my-posts` вне `ProtectedRoute`** — гость видит пустую страницу и `401` в консоли вместо перехода на вход.
