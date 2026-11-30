@@ -3,6 +3,8 @@ import { NavLink } from "react-router"
 import { PATHS } from "../../paths"
 import { ThemeToggle } from "./ThemeToggle"
 import { IsAuthToggle } from "./IsAuthToggle"
+import { UserProfile } from "../UserProfile"
+import { useAuth } from "../../context/AuthContext"
 
 const links = [
   { to: '/', label: 'Главная'},
@@ -12,6 +14,8 @@ const links = [
 
 
 export const Header = () => {
+  const { isAuth } = useAuth();
+
   return (
     <AppBar
       position="static"
@@ -45,6 +49,7 @@ export const Header = () => {
         </Box>
 
         <Box sx={{ display: 'flex', gap: 1}}>
+          {isAuth && <UserProfile />}
           <IsAuthToggle />
           <ThemeToggle />
         </Box>

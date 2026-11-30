@@ -6,8 +6,8 @@ import { useAuth } from '../../context/AuthContext';
 import { PATHS } from '../../paths';
 
 export const LoginPage = () => {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [email, setEmail] = useState('azhytkovich+081@netevia.com');
+  const [password, setPassword] = useState('Password123)');
   const navigate = useNavigate();
   const location = useLocation();
   const { isAuth, login } = useAuth();
