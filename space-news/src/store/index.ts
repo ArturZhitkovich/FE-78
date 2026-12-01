@@ -1,10 +1,15 @@
-
 import { configureStore } from '@reduxjs/toolkit';
 import postsReducer from './postsSlice';
+import favoritesReducer from './favoritesSlice';
+import previewReducer from './previewSlice';
+import profileReducer from './profileSlice';
 
 export const store = configureStore({
   reducer: {
     posts: postsReducer,
+    favorites: favoritesReducer,
+    preview: previewReducer,
+    profile: profileReducer,
   },
 });
 

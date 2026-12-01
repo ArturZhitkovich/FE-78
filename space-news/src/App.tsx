@@ -1,11 +1,13 @@
-
-import React from 'react';
+import React, { useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { ThemeProvider, createTheme, CssBaseline, Container } from '@mui/material';
 import { Provider } from 'react-redux';
 import { store } from './store';
+import { useAppDispatch } from './store/hooks';
+import { fetchProfile } from './store/profileSlice';
 import { Layout } from './components/Layout/Layout';
 import { Header } from './components/Header/Header';
+import { ImagePreviewModal } from './components/ImagePreview/ImagePreviewModal';
 import { HomePage } from './pages/HomePage';
 import { AllPostsPage } from './pages/AllPostsPage';
 import { SearchPage } from './pages/SearchPage';
@@ -13,6 +15,7 @@ import { RegisterPage } from './pages/RegisterPage';
 import { PostPage } from './pages/PostPage';
 
 function AppContent() {
+  const dispatch = useAppDispatch();
   const [mode, setMode] = React.useState<'light' | 'dark'>('light');
 
   const theme = React.useMemo(
@@ -26,6 +29,10 @@ function AppContent() {
       typography: { fontFamily: '"Roboto", "Helvetica", "Arial", sans-serif' },
     }), [mode]
   );
+
+  useEffect(() => {
+    dispatch(fetchProfile());
+  }, [dispatch]);
 
   const toggleTheme = () => setMode(prev => prev === 'light' ? 'dark' : 'light');
 
@@ -44,6 +51,7 @@ function AppContent() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Container>
+        <ImagePreviewModal />
       </Layout>
     </ThemeProvider>
   );

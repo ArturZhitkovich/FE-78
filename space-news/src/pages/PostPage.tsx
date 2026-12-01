@@ -1,31 +1,58 @@
-
 import React, { useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Container, Box, Button, CircularProgress, Typography as MuiTypography } from '@mui/material';
+import {
+  Alert,
+  Box,
+  Button,
+  CircularProgress,
+  Container,
+  Typography as MuiTypography,
+} from '@mui/material';
 import { ArrowBack } from '@mui/icons-material';
 import { Typography } from '../components/UI/Typography';
 import { PostImage } from '../components/PostCard/PostImage';
 import { useAppDispatch, useAppSelector } from '../store/hooks';
-import { fetchPosts } from '../store/postsSlice';
+import { fetchPostById } from '../store/postsSlice';
+import { openPreview } from '../store/previewSlice';
 
 export const PostPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const dispatch = useAppDispatch();
-  
 
-  const { posts, loading } = useAppSelector((state) => state.posts);
+  const { currentPost, currentPostLoading, currentPostError } = useAppSelector((state) => state.posts);
 
   useEffect(() => {
-    if (posts.length === 0) {
-      dispatch(fetchPosts());
+    const postId = Number(id);
+    if (Number.isInteger(postId) && postId > 0) {
+      dispatch(fetchPostById(postId));
     }
-  }, [dispatch, posts.length]);
+  }, [dispatch, id]);
 
-  const post = posts.find((p) => p.id === Number(id));
+  if (currentPostLoading) {
+    return <CircularProgress sx={{ display: 'block', mx: 'auto', mt: 4 }} />;
+  }
 
-  if (loading) return <CircularProgress sx={{ display: 'block', mx: 'auto', mt: 4 }} />;
-  if (!post) return <MuiTypography variant="h5" color="text.primary" sx={{ textAlign: 'center', mt: 4 }}>Post not found</MuiTypography>;
+  if (currentPostError) {
+    return (
+      <Container maxWidth="md" sx={{ py: 4 }}>
+        <Button startIcon={<ArrowBack />} onClick={() => navigate(-1)} sx={{ mb: 2 }}>
+          Back
+        </Button>
+        <Alert severity="error">{currentPostError}</Alert>
+      </Container>
+    );
+  }
+
+  if (!currentPost) {
+    return (
+      <MuiTypography variant="h5" color="text.primary" sx={{ textAlign: 'center', mt: 4 }}>
+        Post not found
+      </MuiTypography>
+    );
+  }
+
+  const post = currentPost;
 
   return (
     <Container maxWidth="md" sx={{ py: 4 }}>
@@ -39,7 +66,15 @@ export const PostPage: React.FC = () => {
         {post.date}
       </Typography>
       <Box sx={{ mb: 3 }}>
-        <PostImage image={post.image} title={post.title} height={400} borderRadius={2} />
+        <PostImage
+          image={post.image}
+          title={post.title}
+          height={400}
+          borderRadius={2}
+          onClick={() =>
+            dispatch(openPreview({ items: [{ image: post.image, title: post.title }], index: 0 }))
+          }
+        />
       </Box>
       <Typography variant="body1" color="text.primary">
         {post.text}

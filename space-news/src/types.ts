@@ -32,4 +32,20 @@ export interface PostsState {
   limit: number;
   loading: boolean;
   error: string | null;
+  currentPost: PostModel | null;
+  currentPostLoading: boolean;
+  currentPostError: string | null;
+}
+
+export interface UserProfile {
+  id: number;
+  username: string;
+  email: string;
+  fullName?: string;
+  courseGroup?: number | null;
+}
+
+export interface PreviewItem {
+  image: string;
+  title: string;
 }

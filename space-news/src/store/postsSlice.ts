@@ -1,5 +1,5 @@
 import { createAsyncThunk, createSlice } from '@reduxjs/toolkit';
-import type { FetchPostsArgs, PostsResponse, PostsState } from '../types';
+import type { FetchPostsArgs, PostModel, PostsResponse, PostsState } from '../types';
 
 export const COURSE_GROUP = 1;
 export const POSTS_LIMIT = 12;
@@ -54,6 +54,31 @@ export const fetchPosts = createAsyncThunk<
   }
 });
 
+export const fetchPostById = createAsyncThunk<PostModel, number, { rejectValue: string }>(
+  'posts/fetchPostById',
+  async (id, { rejectWithValue }) => {
+    try {
+      const response = await fetch(`/api/blog/posts/${id}/`, {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json',
+        },
+      });
+
+      if (!response.ok) {
+        throw new Error(`Error: ${response.status} ${response.statusText}`);
+      }
+
+      return (await response.json()) as PostModel;
+    } catch (error: unknown) {
+      if (error instanceof Error) {
+        return rejectWithValue(error.message);
+      }
+      return rejectWithValue('Неизвестная ошибка при загрузке поста');
+    }
+  },
+);
+
 const initialState: PostsState = {
   posts: [],
   count: 0,
@@ -61,6 +86,9 @@ const initialState: PostsState = {
   limit: POSTS_LIMIT,
   loading: false,
   error: null,
+  currentPost: null,
+  currentPostLoading: false,
+  currentPostError: null,
 };
 
 const postsSlice = createSlice({
@@ -96,6 +124,19 @@ const postsSlice = createSlice({
 
         state.loading = false;
         state.error = action.payload ?? action.error.message ?? 'Failed to fetch posts';
+      })
+      .addCase(fetchPostById.pending, (state) => {
+        state.currentPostLoading = true;
+        state.currentPostError = null;
+        state.currentPost = null;
+      })
+      .addCase(fetchPostById.fulfilled, (state, action) => {
+        state.currentPostLoading = false;
+        state.currentPost = action.payload;
+      })
+      .addCase(fetchPostById.rejected, (state, action) => {
+        state.currentPostLoading = false;
+        state.currentPostError = action.payload ?? action.error.message ?? 'Failed to fetch post';
       });
   },
 });
