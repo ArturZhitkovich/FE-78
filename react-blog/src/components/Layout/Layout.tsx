@@ -1,5 +1,5 @@
 import Container from "@mui/material/Container";
-import { Header } from "../Header/Header";
+import Header from "../Header/Header";
 import { Footer } from "../Footer/Footer";
 import { Box } from "@mui/material";
 import type { ReactNode } from "react";
