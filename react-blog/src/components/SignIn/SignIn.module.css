@@ -1,0 +1,90 @@
+.pageWrapper {
+  display: flex;
+  flex-direction: column;
+  font-family: system-ui, -apple-system, sans-serif;
+  background-color: #ffffff;
+}
+
+.signinPageMain {
+  padding: 5px 20px;
+}
+
+.signinBackToHome {
+  text-decoration: none;
+  font-size: 14px;
+  display: inline-block;
+}
+
+.signinPageTitle {
+  margin: 0 auto;
+}
+
+.signinAuthCard {
+  border: 1px solid;
+  border-radius: 6px;
+  padding: 20px;
+  max-width: 420px;
+  margin: auto;
+}
+
+.signinInputFieldGroup {
+  margin-bottom: 20px;
+}
+
+.signinInputLabel {
+  display: block;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.signinInput {
+  width: 100%;
+  margin-top: 6px;
+  padding: 12px;
+  border: 1px solid #e5e7eb;
+  border-radius: 4px;
+  font-size: 14px;
+}
+.signinInput::-moz-placeholder {
+  color: #e5e7eb;
+  font-style: italic;
+  opacity: 1;
+}
+.signinInput::placeholder {
+  color: #e5e7eb;
+  font-style: italic;
+  opacity: 1;
+}
+
+.signinForgotPasswordLink {
+  display: block;
+  text-decoration: none;
+  font-size: 14px;
+}
+
+.signinSubmitActionBtn {
+  width: 100%;
+  margin-top: 24px;
+  background-color: #1e3a8a;
+  color: white;
+  border: none;
+  padding: 12px;
+  border-radius: 4px;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.signinSubmitActionBtn:hover {
+  background-color: #1d4ed8;
+}
+
+.signinAuthFooterRedirect {
+  text-align: center;
+  font-size: 14px;
+  margin-top: 24px;
+}
+
+.signinAuthFooterRedirect a {
+  text-decoration: none;
+  font-weight: 600;
+}/*# sourceMappingURL=SignIn.module.css.map */

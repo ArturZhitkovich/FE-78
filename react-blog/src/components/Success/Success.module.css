@@ -1,0 +1,49 @@
+.successPageMain {
+  padding: 5px 20px;
+}
+
+.successBackLink {
+  text-decoration: none;
+  font-size: 14px;
+  display: inline-block;
+}
+
+.successPageTitle {
+  margin: 0 auto;
+}
+
+.successCard {
+  border: 1px solid;
+  border-radius: 6px;
+  padding: 20px;
+  max-width: 420px;
+  margin: 0 auto;
+}
+
+.successStatusTitle {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0 auto;
+}
+
+.successStatusDesc {
+  font-size: 14px;
+  margin: 0 auto;
+}
+
+.successHomeBtn {
+  margin-top: 20px;
+  width: 100%;
+  background-color: #1e3a8a;
+  color: white;
+  border: none;
+  padding: 12px;
+  border-radius: 4px;
+  font-size: 16px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.successHomeBtn:hover {
+  background-color: #1d4ed8;
+}/*# sourceMappingURL=Success.module.css.map */

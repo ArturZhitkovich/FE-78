@@ -1,0 +1,81 @@
+@charset "UTF-8";
+/* Общие стили для страницы */
+/* Главный контейнер поста — теперь это единый вертикальный холст */
+/* Выстраиваем заголовок, картинку и текст строго в один столбец */
+.mainContent {
+  display: flex;
+  flex-direction: column; /* Главное изменение: элементы идут один под другим */
+  gap: 24px; /* Отступ между блоками */
+  margin-bottom: 32px;
+}
+
+/* Блок с метаданными и заголовком */
+.textContent {
+  width: 100%;
+}
+
+/* Крупный заголовок статьи */
+.title {
+  text-align: left;
+  font-size: 36px;
+  font-weight: 800;
+  line-height: 1.2;
+  margin: 0;
+}
+
+/* Контейнер изображения теперь идет под заголовком и занимает всю ширину столбца */
+.imageContainer {
+  width: 100%;
+  max-height: 500px;
+  overflow: hidden;
+  border-radius: 6px;
+}
+
+.image {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+/* Стилизация основного текста под изображением */
+.text {
+  text-align: left;
+  font-size: 18px;
+  line-height: 1.65;
+  margin: 0;
+}
+
+/* Нижняя панель взаимодействия (лайки, закладки) замыкает столбец */
+.footer {
+  display: flex;
+  justify-content: space-between;
+  /* align-items: center; */
+}
+
+.actionsLeft,
+.actionsRight {
+  display: flex;
+  gap: 20px;
+}
+
+.iconButton {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 18px;
+  padding: 6px;
+  align-items: center;
+  transition: color 0.2s, transform 0.2s;
+}
+
+.iconButton:hover {
+  transform: translateY(-1px);
+}
+
+.navigationWrapper {
+  display: flex;
+  justify-content: space-between; /* Разносит блоки по краям: один влево, другой вправо */
+  align-items: flex-start; /* Выравнивает их по верхней линии */
+  border-top: 1px solid #e0e0e0; /* Тонкая серая линия сверху, как на макете */
+  padding: 20px; /* Внутренний отступ от линии до текста */
+}/*# sourceMappingURL=PostCardFull.module.css.map */

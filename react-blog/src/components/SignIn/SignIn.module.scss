@@ -1,0 +1,113 @@
+.pageWrapper {
+  display: flex;
+  flex-direction: column;
+  // min-height: 100vh;
+  font-family:
+    system-ui,
+    -apple-system,
+    sans-serif;
+  background-color: #ffffff;
+}
+
+.signinPageMain {
+  // max-width: 1200px;
+  // width: 100%;
+  // margin: 0 auto;
+  padding: 5px 20px;
+  // box-sizing: border-box;
+}
+
+.signinBackToHome {
+  // color: #6b7280;
+  text-decoration: none;
+  font-size: 14px;
+  display: inline-block;
+  // margin-bottom: 24px;
+}
+
+.signinPageTitle {
+  // font-size: 32px;
+  // font-weight: 700;
+  margin: 0 auto;
+  // color: #111827;
+}
+
+.signinAuthCard {
+  // background: #ffffff;
+  border: 1px solid;
+  // border: 1px solid #e5e7eb;
+  // border: 1px solid black;
+  border-radius: 6px;
+  padding: 20px;
+  max-width: 420px;
+  margin: auto;
+}
+
+.signinInputFieldGroup {
+  margin-bottom: 20px;
+}
+
+.signinInputLabel {
+  display: block;
+  font-size: 14px;
+  font-weight: 500;
+  // margin-bottom: 6px;
+  // color: #374151;
+}
+
+.signinInput {
+  width: 100%;
+  margin-top: 6px;
+  padding: 12px;
+  // border: 1px solid;
+  // border: 1px solid #d1d5db;
+  border: 1px solid #e5e7eb;
+  border-radius: 4px;
+  // box-sizing: border-box;
+  // background-color: #f9fafb;
+  font-size: 14px;
+
+  &::placeholder {
+    color: #e5e7eb; // Популярный серый цвет из палитры Tailwind (gray-400)
+    font-style: italic; // Сделает текст курсивом (опционально)
+    opacity: 1; // Корректное отображение в Firefox
+  }
+}
+
+.signinForgotPasswordLink {
+  display: block;
+  // color: #6b7280;
+  text-decoration: none;
+  font-size: 14px;
+  // margin-bottom: 24px;
+}
+
+.signinSubmitActionBtn {
+  width: 100%;
+  margin-top: 24px;
+  background-color: #1e3a8a;
+  color: white;
+  border: none;
+  padding: 12px;
+  border-radius: 4px;
+  font-size: 16px;
+  // font-weight: 500;
+  cursor: pointer;
+}
+
+.signinSubmitActionBtn:hover {
+  background-color: #1d4ed8;
+}
+
+.signinAuthFooterRedirect {
+  text-align: center;
+  font-size: 14px;
+  // color: #4b5563;
+  margin-top: 24px;
+}
+
+.signinAuthFooterRedirect a {
+  // color: #1e3a8a;
+  text-decoration: none;
+  font-weight: 600;
+}
