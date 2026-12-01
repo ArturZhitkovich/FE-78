@@ -4,6 +4,46 @@
 
 ---
 
+# Памятка: как забрать новые материалы из `main`
+
+Преподаватель добавляет новые файлы в ветку `main`. Вы работаете в своей ветке, например `Ivan-Ivanov-main`. Чтобы получить новые файлы к себе, нужно влить `main` в свою ветку.
+
+**Один раз** (если своей ветки ещё нет):
+
+```bash
+git clone https://github.com/ArturZhitkovich/FE-78.git
+cd FE-78
+git checkout -b Ivan-Ivanov-main
+git push -u origin Ivan-Ivanov-main
+```
+
+**Каждый раз, когда вышли новые материалы:**
+
+```bash
+# 1. Сохраняем свою работу
+git add .
+git commit -m "моя работа"
+
+# 2. Обновляем main
+git checkout main
+git pull origin main
+
+# 3. Возвращаемся в свою ветку и вливаем в неё main
+git checkout Ivan-Ivanov-main
+git merge main
+
+# 4. Отправляем на GitHub
+git push
+```
+
+> Проверить, в какой вы ветке: `git branch` (текущая отмечена `*`).
+
+> Если git написал `CONFLICT` — вы и преподаватель поменяли один и тот же файл. Откройте файл в VS Code, выберите нужный вариант (Accept Current / Incoming / Both), затем `git add .` и `git commit`.
+
+> В ветке `main` ничего не меняйте и не коммитьте — она только для получения обновлений.
+
+---
+
 # Глава 1. Создаём проект
 
 ## 0. Что должно быть установлено
@@ -1379,3 +1419,4937 @@ src/
 - **`useNavigate` или `Link` вне `BrowserRouter`** — ошибка в консоли. `BrowserRouter` должен оборачивать всё приложение.
 - **Сравниваем `id` из `useParams` с числом** — параметр всегда строка: `Number(id)`.
 - **Сайт на хостинге показывает 404 при обновлении `/posts`** — сервер не знает про маршруты React. На хостинге нужно настроить, чтобы все адреса отдавали `index.html`. В `npm run dev` всё работает само.
+
+---
+
+# Глава 5. Redux: общее состояние приложения
+
+## 5.1. Зачем нужен Redux
+
+Пока данные нужны одному компоненту, хватает `useState`. Проблемы начинаются, когда одни и те же данные нужны **разным частям приложения**.
+
+Пример из нашего блога: пользователь выбрал пост в списке. Этот выбор хотим видеть:
+
+- в списке постов — подсветить выбранный;
+- в шапке сайта — «Выбран: Первый пост»;
+- в отдельной карточке под списком.
+
+С `useState` здесь две проблемы:
+
+1. **Prop drilling («проброс пропсов»)** — `Header` и `PostsPage` не родственники. Чтобы они видели одно значение, `useState` придётся поднять в `App` и передавать вниз через несколько компонентов, которым эти данные вообще не нужны.
+2. **Состояние пропадает** — `useState` живёт, пока живёт компонент. Ушли со страницы `/posts` на `/about` — `PostsPage` размонтировался, выбор потерян.
+
+**Redux** — это одно общее хранилище (**store**) для всего приложения. Оно живёт вне компонентов, поэтому:
+
+- любой компонент может **прочитать** данные из store напрямую, без пропсов;
+- любой компонент может **изменить** данные, и все, кто их читает, перерисуются;
+- данные **не теряются** при переходе между страницами.
+
+Используем **Redux Toolkit** (RTK) — официальный современный способ писать на Redux. Старый «чистый» Redux с `switch` и `ACTION_TYPES` в новых проектах не пишут.
+
+| Инструмент   | Когда использовать                                                          |
+| ------------ | --------------------------------------------------------------------------- |
+| `useState`   | данные нужны одному компоненту (и, может, его детям): открыто ли меню, текст в поле |
+| `useContext` | редко меняющиеся данные для всего дерева: тема, язык, «залогинен ли»        |
+| **Redux**    | данные нужны многим компонентам в разных местах и часто меняются: выбранный пост, корзина, фильтры, пользователь |
+
+> **Не всё подряд в Redux.** Открыта ли модалка, что введено в поле — это локальное состояние, ему место в `useState`.
+
+---
+
+## 5.2. Главные понятия
+
+| Понятие      | Что это                                                             | Пример                                    |
+| ------------ | ------------------------------------------------------------------- | ----------------------------------------- |
+| **store**    | хранилище: один большой объект со всем состоянием приложения        | `{ selectedPost: { post: null } }`        |
+| **slice**    | «кусок» store про одну тему + функции, которые его меняют           | `selectedPostSlice`                       |
+| **action**   | объект-событие «что случилось»: `type` + данные `payload`           | `{ type: 'selectedPost/selectPost', payload: post }` |
+| **reducer**  | функция, которая по action меняет state                             | `selectPost: (state, action) => { ... }`  |
+| **dispatch** | «отправить» action в store                                          | `dispatch(selectPost(post))`              |
+| **selector** | функция, которая достаёт нужное из store                            | `(state) => state.selectedPost.post`      |
+
+### Как ходят данные
+
+1. **Клик** — пользователь нажал на пост.
+2. **dispatch** — компонент вызывает `dispatch(selectPost(post))`.
+3. **reducer** — Redux находит нужный reducer, тот записывает пост в state.
+4. **store** — в store лежит новый state.
+5. **useSelector** — все компоненты, которые читают выбранный пост, перерисовываются.
+
+Данные всегда идут **по кругу в одну сторону**. Компонент не меняет store напрямую — только отправляет action.
+
+---
+
+## 5.3. Устанавливаем
+
+```bash
+npm install @reduxjs/toolkit react-redux
+```
+
+- `@reduxjs/toolkit` — сам Redux и удобные функции: `createSlice`, `configureStore`;
+- `react-redux` — связь с React: `Provider`, `useSelector`, `useDispatch`.
+
+Всё, что связано с Redux, кладём в папку `src/store/`.
+
+---
+
+## 5.4. Создаём slice
+
+Slice описывает один кусок состояния: как он выглядит, с чего начинается и как меняется.
+
+`src/store/selectedPostSlice.ts`
+
+```ts
+import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
+import type { Post } from '../data/posts';
+import type { RootState } from './store';
+
+// 1. Как выглядит этот кусок состояния
+type SelectedPostState = {
+  post: Post | null;
+};
+
+// 2. Значение при старте приложения: ничего не выбрано
+const initialState: SelectedPostState = {
+  post: null,
+};
+
+// 3. Слайс = состояние + функции, которые его меняют
+export const selectedPostSlice = createSlice({
+  name: 'selectedPost',
+  initialState,
+  reducers: {
+    // action.payload — то, что передали при вызове: selectPost(post)
+    selectPost: (state, action: PayloadAction<Post>) => {
+      state.post = action.payload;
+    },
+    clearSelectedPost: (state) => {
+      state.post = null;
+    },
+  },
+});
+
+// 4. Action creators — их вызываем в компонентах через dispatch
+export const { selectPost, clearSelectedPost } = selectedPostSlice.actions;
+
+// 5. Селектор — функция, которая достаёт нужное из store
+export const selectSelectedPost = (state: RootState) => state.selectedPost.post;
+
+// 6. Reducer — подключаем в store
+export default selectedPostSlice.reducer;
+```
+
+- `name` — префикс для action: `selectPost` превратится в `{ type: 'selectedPost/selectPost' }`.
+- `reducers` — по одной функции на каждое действие. `createSlice` сам создаёт из них **action creators**: `selectPost(post)` вернёт готовый объект `{ type, payload }`.
+- `PayloadAction<Post>` — говорим TypeScript, что в `payload` лежит пост.
+
+> **Почему можно писать `state.post = ...`?** В React state менять напрямую нельзя. Redux Toolkit внутри использует библиотеку **Immer**: мы пишем как будто меняем объект, а Immer сам создаёт новую копию. Так можно **только внутри `createSlice`**.
+
+---
+
+## 5.5. Создаём store
+
+`src/store/store.ts`
+
+```ts
+import { configureStore } from '@reduxjs/toolkit';
+import selectedPostReducer from './selectedPostSlice';
+
+export const store = configureStore({
+  reducer: {
+    // ключ selectedPost — так этот кусок будет называться в state
+    selectedPost: selectedPostReducer,
+  },
+});
+
+// Типы для TypeScript: TS сам выводит их из store
+export type RootState = ReturnType<typeof store.getState>;
+export type AppDispatch = typeof store.dispatch;
+```
+
+Store собирается из слайсов. Появится новый слайс (например, корзина) — добавим строку `cart: cartReducer`, и в state появится `state.cart`.
+
+---
+
+## 5.6. Хуки с типами
+
+Обычные `useSelector` и `useDispatch` не знают, как устроен наш store. Делаем их версии с типами один раз и дальше используем только их:
+
+`src/store/hooks.ts`
+
+```ts
+import { useDispatch, useSelector } from 'react-redux';
+import type { AppDispatch, RootState } from './store';
+
+// Те же useDispatch и useSelector, но уже знают типы нашего store
+export const useAppDispatch = useDispatch.withTypes<AppDispatch>();
+export const useAppSelector = useSelector.withTypes<RootState>();
+```
+
+Теперь VS Code подсказывает поля state: пишем `state.` — видим `selectedPost`.
+
+---
+
+## 5.7. Подключаем store
+
+Оборачиваем приложение в `Provider` — как `BrowserRouter` и `ThemeProvider`. Теперь store доступен в любом компоненте:
+
+`src/main.tsx`
+
+```tsx
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { BrowserRouter } from 'react-router';
+import { Provider } from 'react-redux';
+import { ThemeProvider } from '@mui/material/styles';
+import CssBaseline from '@mui/material/CssBaseline';
+import { theme } from './theme/theme';
+import { store } from './store/store';
+import App from './App';
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <Provider store={store}>
+      <BrowserRouter>
+        <ThemeProvider theme={theme} defaultMode="system">
+          <CssBaseline />
+          <App />
+        </ThemeProvider>
+      </BrowserRouter>
+    </Provider>
+  </StrictMode>,
+);
+```
+
+---
+
+## 5.8. Практика: храним выбранный пост
+
+Задача: клик по посту в списке **выбирает** его. Выбранный пост:
+
+- подсвечивается в списке;
+- показывается в карточке под списком;
+- виден в шапке на любой странице;
+- не теряется при переходе на другую страницу.
+
+### Список постов: записываем в store
+
+`src/pages/PostsPage/PostsPage.tsx`
+
+```tsx
+import { Link } from 'react-router';
+import {
+  Button,
+  List,
+  ListItem,
+  ListItemButton,
+  ListItemText,
+  Typography,
+} from '@mui/material';
+import { posts } from '../../data/posts';
+import { useAppDispatch, useAppSelector } from '../../store/hooks';
+import { selectPost, selectSelectedPost } from '../../store/selectedPostSlice';
+import { SelectedPost } from '../../components/SelectedPost/SelectedPost';
+
+export const PostsPage = () => {
+  const dispatch = useAppDispatch();
+  // читаем из store: какой пост сейчас выбран
+  const selectedPost = useAppSelector(selectSelectedPost);
+
+  return (
+    <>
+      <Typography variant="h4" gutterBottom>
+        Посты
+      </Typography>
+
+      <List>
+        {posts.map((post) => (
+          <ListItem
+            key={post.id}
+            disablePadding
+            secondaryAction={
+              <Button component={Link} to={`/posts/${post.id}`} size="small">
+                Читать
+              </Button>
+            }
+          >
+            <ListItemButton
+              // подсвечиваем выбранный пост
+              selected={selectedPost?.id === post.id}
+              // кладём пост в store
+              onClick={() => dispatch(selectPost(post))}
+            >
+              <ListItemText primary={post.title} />
+            </ListItemButton>
+          </ListItem>
+        ))}
+      </List>
+
+      <SelectedPost />
+    </>
+  );
+};
+```
+
+- `useAppDispatch()` — получаем функцию `dispatch`.
+- `dispatch(selectPost(post))` — отправляем action «выбрали этот пост».
+- `useAppSelector(selectSelectedPost)` — читаем выбранный пост. Когда он изменится, компонент перерисуется сам.
+
+### Карточка выбранного поста: читаем из store
+
+Обратите внимание: `SelectedPost` **не получает пропсов**. Он сам берёт пост из store.
+
+`src/components/SelectedPost/SelectedPost.tsx`
+
+```tsx
+import { Button, Paper, Typography } from '@mui/material';
+import { useAppDispatch, useAppSelector } from '../../store/hooks';
+import { clearSelectedPost, selectSelectedPost } from '../../store/selectedPostSlice';
+
+export const SelectedPost = () => {
+  const dispatch = useAppDispatch();
+  const post = useAppSelector(selectSelectedPost);
+
+  if (!post) {
+    return <Typography color="text.secondary">Выберите пост из списка</Typography>;
+  }
+
+  return (
+    <Paper variant="outlined" sx={{ p: 2 }}>
+      <Typography variant="overline">Выбранный пост</Typography>
+      <Typography variant="h5" gutterBottom>
+        {post.title}
+      </Typography>
+      <Typography sx={{ mb: 2 }}>{post.text}</Typography>
+      <Button onClick={() => dispatch(clearSelectedPost())}>Сбросить выбор</Button>
+    </Paper>
+  );
+};
+```
+
+### Шапка: тот же пост в другом конце приложения
+
+`Header` и `PostsPage` никак не связаны пропсами, но видят одни и те же данные:
+
+`src/components/Header/SelectedPostChip.tsx`
+
+```tsx
+import { Chip } from '@mui/material';
+import { useAppDispatch, useAppSelector } from '../../store/hooks';
+import { clearSelectedPost, selectSelectedPost } from '../../store/selectedPostSlice';
+
+export const SelectedPostChip = () => {
+  const dispatch = useAppDispatch();
+  const post = useAppSelector(selectSelectedPost);
+
+  if (!post) return null;
+
+  return (
+    <Chip
+      label={`Выбран: ${post.title}`}
+      color="primary"
+      variant="outlined"
+      // крестик на чипе сбрасывает выбор
+      onDelete={() => dispatch(clearSelectedPost())}
+    />
+  );
+};
+```
+
+В `Header.tsx` добавляем чип рядом с кнопкой темы:
+
+```tsx
+import { SelectedPostChip } from './SelectedPostChip';
+
+// ...внутри <Toolbar>, перед <ThemeToggle />
+<SelectedPostChip />
+<ThemeToggle />
+```
+
+### Страница поста: тоже запоминаем выбор
+
+Если пост открыли по ссылке `/posts/2`, тоже кладём его в store:
+
+`src/pages/PostPage/PostPage.tsx`
+
+```tsx
+import { useEffect } from 'react';
+import { useNavigate, useParams } from 'react-router';
+import { Button, Typography } from '@mui/material';
+import { posts } from '../../data/posts';
+import { useAppDispatch } from '../../store/hooks';
+import { selectPost } from '../../store/selectedPostSlice';
+
+export const PostPage = () => {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const dispatch = useAppDispatch();
+
+  const post = posts.find((p) => p.id === Number(id));
+
+  // открыли пост по ссылке — тоже запоминаем его как выбранный
+  useEffect(() => {
+    if (post) {
+      dispatch(selectPost(post));
+    }
+  }, [post, dispatch]);
+
+  if (!post) {
+    return <Typography>Пост не найден</Typography>;
+  }
+
+  return (
+    <>
+      <Button onClick={() => navigate(-1)}>← Назад</Button>
+      <Typography variant="h4" gutterBottom>
+        {post.title}
+      </Typography>
+      <Typography>{post.text}</Typography>
+    </>
+  );
+};
+```
+
+`dispatch` вызываем в `useEffect`, а не прямо в теле компонента: менять store во время отрисовки нельзя.
+
+---
+
+## 5.9. Проверяем
+
+1. `npm run dev`, открываем `/posts`.
+2. Кликаем по посту — он подсвечивается, внизу появляется карточка, в шапке — чип «Выбран: …».
+3. Переходим на «О проекте» — чип в шапке **остался**.
+4. Возвращаемся на «Посты» — пост **всё ещё выбран**. С `useState` выбор бы потерялся.
+5. Нажимаем крестик на чипе — выбор сбросился везде сразу.
+
+> **Redux DevTools.** Поставьте расширение **Redux DevTools** для Chrome или Firefox. `configureStore` подключает его сам. Во вкладке Redux видно каждый action, его `payload` и state до и после. Это главный инструмент отладки.
+
+> **После перезагрузки страницы (F5) store пустой.** Store живёт в памяти вкладки. Чтобы данные переживали перезагрузку, их сохраняют в `localStorage` — это отдельная тема.
+
+---
+
+## 5.10. Итоговая структура
+
+```
+src/
+├── components/
+│   ├── Header/
+│   │   ├── Header.tsx
+│   │   ├── SelectedPostChip.tsx   # читает store
+│   │   └── ThemeToggle.tsx
+│   ├── Layout/
+│   └── SelectedPost/
+│       └── SelectedPost.tsx       # читает store
+├── data/
+│   └── posts.ts
+├── pages/
+├── store/
+│   ├── hooks.ts                   # useAppDispatch, useAppSelector
+│   ├── selectedPostSlice.ts       # state + reducers + actions + селектор
+│   └── store.ts                   # configureStore + типы
+├── App.tsx
+└── main.tsx                       # <Provider store={store}>
+```
+
+Новые данные в Redux = **4 шага**:
+
+1. Создать слайс `src/store/имяSlice.ts` через `createSlice`.
+2. Добавить его reducer в `configureStore` в `store.ts`.
+3. Читать в компоненте: `useAppSelector(селектор)`.
+4. Менять: `dispatch(action(данные))`.
+
+---
+
+## 5.11. Частые ошибки
+
+- **Забыли `<Provider store={store}>`** — ошибка `could not find react-redux context value`. `Provider` должен оборачивать всё приложение.
+- **Меняем state вне reducer**: `selectedPost.title = 'x'` в компоненте — так нельзя. Менять данные можно только через `dispatch`.
+- **Забыли `dispatch`**: просто `selectPost(post)` — ничего не произойдёт. Функция только создаёт action, отправляет его `dispatch`.
+- **Забыли добавить reducer в `store.ts`** — `state.selectedPost` будет `undefined`.
+- **В reducer и меняем state, и делаем `return`** — выбирайте одно: либо `state.post = ...`, либо `return { ...новый state }`.
+- **Кладём в Redux всё подряд** — открыта ли модалка, что введено в поле — это `useState`. В Redux только то, что нужно нескольким частям приложения.
+- **Используем `useSelector` / `useDispatch` без типов** — TypeScript не подскажет поля. Берите `useAppSelector` / `useAppDispatch` из `store/hooks.ts`.
+
+---
+
+# Глава 6. RTK Query: запросы к серверу
+
+## 6.1. Зачем нужен RTK Query
+
+Посмотрите, как сейчас грузятся посты в нашем блоге. В `HomePage`, `PostsPage` и `PostPage` повторяется одно и то же:
+
+```tsx
+const [isLoading, setIsLoading] = useState<boolean>(true);
+const [posts, setPosts] = useState<Post[]>([]);
+
+useEffect(() => {
+  getPosts()
+    .then((fetched) => {
+      setPosts(fetched);
+      dispatch(loadedPosts(fetched)); // и ещё копия в Redux
+    })
+    .catch(() => console.error('error'))
+    .finally(() => setIsLoading(false));
+}, []);
+```
+
+Что здесь плохо:
+
+1. **Один и тот же код в трёх местах.** `useState` для данных, `useState` для загрузки, `useEffect`, `then / catch / finally`. Нужна ошибка — пишем ещё один `useState`.
+2. **Нет кэша.** Ушли с главной на «О проекте» и вернулись — посты грузятся заново, снова скелетон.
+3. **Данные дублируются.** Посты лежат и в `useState` страницы, и в `postsSlice`. Легко получить две разные версии.
+4. **После изменения данных список устаревает.** Создали или удалили пост — список сам не узнает, его надо перезапросить руками.
+
+**RTK Query** — часть Redux Toolkit для работы с сервером. Мы один раз описываем запросы, а он сам:
+
+- делает запрос и отдаёт `data`, `isLoading`, `isError`;
+- **кэширует** ответ: вернулись на страницу — данные показываются сразу;
+- **не делает лишних запросов**: если два компонента просят одно и то же, запрос уйдёт один;
+- **перезапрашивает** список после создания или удаления поста;
+- кладёт всё в Redux store, так что в Redux DevTools видно каждый запрос.
+
+Было и станет:
+
+```tsx
+// было: ~15 строк в каждой странице
+const [isLoading, setIsLoading] = useState(true);
+const [posts, setPosts] = useState<Post[]>([]);
+useEffect(() => { /* ... */ }, []);
+
+// стало: одна строка
+const { data, isLoading, isError } = useGetPostsQuery({ limit: 11 });
+```
+
+| Что храним               | Где                         | Пример                                     |
+| ------------------------ | --------------------------- | ------------------------------------------ |
+| Данные с сервера         | **RTK Query**               | список постов, один пост, профиль          |
+| Общее состояние клиента  | обычный slice (`createSlice`) | выбранный пост, лайки, корзина            |
+| Локальное состояние      | `useState`                  | текст в поле поиска, открыта ли модалка    |
+
+> RTK Query ставить отдельно не нужно — он уже внутри `@reduxjs/toolkit`.
+
+---
+
+## 6.2. Наш сервер и Swagger
+
+Бэкенд блога: `https://studapi.teachmeskills.by`
+
+Документация: **[Swagger](https://studapi.teachmeskills.by/api/schema/swagger-ui/)**. Это страница, где описаны все адреса API: какие параметры принимают и что возвращают. Каждый запрос там можно выполнить кнопкой **Try it out**.
+
+Нам нужны:
+
+| Метод    | Адрес                     | Что делает                         | Нужен токен |
+| -------- | ------------------------- | ---------------------------------- | ----------- |
+| `GET`    | `/blog/posts/`            | список постов                      | нет         |
+| `GET`    | `/blog/posts/{id}/`       | один пост                          | нет         |
+| `POST`   | `/blog/posts/`            | создать пост (с картинкой)         | да          |
+| `DELETE` | `/blog/posts/{id}/`       | удалить пост                       | да          |
+| `GET`    | `/blog/posts/my_posts/`   | мои посты                          | да          |
+| `POST`   | `/auth/jwt/create/`       | логин: email + пароль → токены     | нет         |
+
+Список постов приходит не массивом, а объектом **с пагинацией**:
+
+```json
+{
+  "count": 1418,
+  "next": "http://studapi.teachmeskills.by/blog/posts/?limit=2&offset=2",
+  "previous": null,
+  "results": [
+    { "id": 1, "image": "https://...", "text": "...", "date": "2021-10-06",
+      "lesson_num": 123, "title": "...", "description": "...", "author": 7 }
+  ]
+}
+```
+
+Параметры списка: `limit` (сколько постов), `offset` (сколько пропустить), `search` (поиск), `ordering` (сортировка, например `-date`).
+
+> Лайков и дизлайков на сервере **нет**. Они останутся у нас в обычном slice (см. 6.8).
+
+---
+
+## 6.3. Главные понятия
+
+| Понятие           | Что это                                                                  |
+| ----------------- | ------------------------------------------------------------------------ |
+| `createApi`       | создаёт «API-слой»: базовый адрес + список запросов                      |
+| `fetchBaseQuery`  | обёртка над `fetch`: подставляет `baseUrl`, заголовки, разбирает JSON    |
+| **endpoint**      | один запрос к серверу: «получить посты», «удалить пост»                  |
+| **query**         | запрос на **чтение** (`GET`). Хук `useXxxQuery` запускается сам          |
+| **mutation**      | запрос на **изменение** (`POST`, `PUT`, `PATCH`, `DELETE`). Хук `useXxxMutation` даёт функцию, которую вызываем по клику |
+| **tag**           | ярлык в кэше. Query говорит «я даю `Post`» (`providesTags`), mutation — «я испортил `Post`» (`invalidatesTags`). Все query с этим тегом перезапросятся |
+| `injectEndpoints` | добавить эндпоинты в уже созданный API из другого файла                  |
+
+---
+
+## 6.4. Базовый API
+
+Один `createApi` на весь проект. В нём только общее: адрес сервера и заголовки. Сами запросы добавим в отдельных файлах — так делает и автогенерация (6.9).
+
+`src/store/api/baseApi.ts`
+
+```ts
+import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
+
+export const baseApi = createApi({
+  // ключ, под которым кэш RTK Query лежит в store: state.api
+  reducerPath: 'api',
+
+  // как делать запросы: обёртка над fetch с общим адресом сервера
+  baseQuery: fetchBaseQuery({
+    baseUrl: 'https://studapi.teachmeskills.by',
+    // перед каждым запросом: если есть токен, добавляем заголовок
+    prepareHeaders: (headers) => {
+      const token = localStorage.getItem('access');
+      if (token) {
+        headers.set('Authorization', `Bearer ${token}`);
+      }
+      return headers;
+    },
+  }),
+
+  // «ярлыки» для кэша: по ним RTK Query понимает, что пора перезапросить
+  tagTypes: ['Post'],
+
+  // эндпоинты добавим в отдельных файлах через injectEndpoints
+  endpoints: () => ({}),
+});
+```
+
+> Импорт именно из `@reduxjs/toolkit/query/react` — только эта версия создаёт React-хуки.
+
+---
+
+## 6.5. Подключаем к store
+
+У RTK Query свой reducer (там лежит кэш) и свой middleware (он отправляет запросы). Добавляем оба:
+
+`src/store/store.ts`
+
+```ts
+import { configureStore } from '@reduxjs/toolkit';
+import { createLogger } from 'redux-logger';
+import selectedPostReducer from './selectedPostSlice';
+import postsReducer from './postsSlice';
+import { baseApi } from './api/baseApi';
+
+const logger = createLogger();
+
+export const store = configureStore({
+  reducer: {
+    selectedPost: selectedPostReducer,
+    fetchedPosts: postsReducer,
+    // кэш запросов: state.api
+    [baseApi.reducerPath]: baseApi.reducer,
+  },
+  middleware: (getDefaultMiddleware) =>
+    // middleware RTK Query: отправляет запросы, чистит старый кэш
+    getDefaultMiddleware().concat(baseApi.middleware, logger),
+});
+
+export type RootState = ReturnType<typeof store.getState>;
+export type AppDispatch = typeof store.dispatch;
+```
+
+`main.tsx` не меняется: `<Provider store={store}>` уже есть.
+
+---
+
+## 6.6. Пишем API руками
+
+Сначала обновим тип поста под сервер. `likes` и `dislikes` убираем — их сервер не присылает:
+
+`src/types/post.ts`
+
+```ts
+// Пост — ровно то, что присылает сервер (схема Post в Swagger)
+export interface Post {
+  id: number;
+  image: string;
+  text: string;
+  date?: string; // "2026-11-09"
+  lesson_num: number;
+  title: string;
+  description: string;
+  author: number;
+}
+
+// Ответ сервера со списком: посты + данные для пагинации
+export interface PostsResponse {
+  count: number;
+  next: string | null;
+  previous: string | null;
+  results: Post[];
+}
+
+// Что можно передать в GET /blog/posts/
+export interface GetPostsParams {
+  limit?: number;
+  offset?: number;
+  search?: string;
+  ordering?: string;
+}
+```
+
+Теперь сами запросы. Каждый эндпоинт — это `build.query` или `build.mutation` с двумя типами: **что приходит** и **что передаём**.
+
+`src/store/api/postsApi.ts`
+
+```ts
+import { baseApi } from './baseApi';
+import type { GetPostsParams, Post, PostsResponse } from '../../types/post';
+
+export const postsApi = baseApi.injectEndpoints({
+  endpoints: (build) => ({
+    // GET /blog/posts/?limit=..&offset=..&search=..
+    // build.query<ЧтоПриходит, ЧтоПередаём>
+    getPosts: build.query<PostsResponse, GetPostsParams>({
+      query: (params) => ({ url: '/blog/posts/', params }),
+      providesTags: ['Post'],
+    }),
+
+    // GET /blog/posts/5/
+    getPostById: build.query<Post, number>({
+      query: (id) => `/blog/posts/${id}/`,
+      providesTags: (_result, _error, id) => [{ type: 'Post', id }],
+    }),
+
+    // POST /blog/posts/ — картинку отправляем файлом, поэтому FormData
+    createPost: build.mutation<Post, FormData>({
+      query: (formData) => ({ url: '/blog/posts/', method: 'POST', body: formData }),
+      invalidatesTags: ['Post'],
+    }),
+
+    // DELETE /blog/posts/5/
+    deletePost: build.mutation<void, number>({
+      query: (id) => ({ url: `/blog/posts/${id}/`, method: 'DELETE' }),
+      invalidatesTags: ['Post'],
+    }),
+  }),
+});
+
+// Хуки RTK Query создал сам: use + ИмяЭндпоинта + Query/Mutation
+export const {
+  useGetPostsQuery,
+  useGetPostByIdQuery,
+  useCreatePostMutation,
+  useDeletePostMutation,
+} = postsApi;
+```
+
+- `query` возвращает либо строку-адрес, либо объект `{ url, method, body, params }`.
+- `params` превращается в query string: `{ limit: 11, search: 'react' }` → `?limit=11&search=react`.
+- `providesTags: ['Post']` — «этот ответ про посты». `invalidatesTags: ['Post']` — «посты изменились, перезапросите всё, что их даёт».
+- Имя хука собирается из имени эндпоинта: `getPosts` → `useGetPostsQuery`, `deletePost` → `useDeletePostMutation`.
+
+---
+
+## 6.7. Используем в компонентах
+
+### Главная: список постов
+
+`src/pages/HomePage/HomePage.tsx`
+
+```tsx
+import { Alert, Box, Skeleton } from '@mui/material';
+import { Card } from '../../components/Card/Card';
+import { useGetPostsQuery } from '../../store/api/postsApi';
+
+export const HomePage = () => {
+  // один хук вместо useState + useEffect + then/catch/finally
+  const { data, isLoading, isError } = useGetPostsQuery({ limit: 11 });
+
+  if (isLoading) {
+    return <Skeleton height={300} width={600} />;
+  }
+
+  if (isError || !data) {
+    return <Alert severity="error">Не удалось загрузить посты</Alert>;
+  }
+
+  const posts = data.results;
+  const firstPost = posts[0] ?? null;
+  const mediumPosts = posts.slice(1, 5);
+  const smallPosts = posts.slice(5);
+
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+      {firstPost && <Card postData={firstPost} />}
+      {mediumPosts.map((post) => <Card key={post.id} postData={post} variant="medium" />)}
+      {smallPosts.map((post) => <Card key={post.id} postData={post} variant="small" />)}
+    </Box>
+  );
+};
+```
+
+Что возвращает query-хук:
+
+| Поле         | Что значит                                                                  |
+| ------------ | --------------------------------------------------------------------------- |
+| `data`       | ответ сервера (пока не пришёл — `undefined`)                                |
+| `isLoading`  | **первая** загрузка, данных ещё нет — показываем скелетон                   |
+| `isFetching` | идёт **любой** запрос, в том числе повторный (данные уже есть, но обновляются) |
+| `isError`    | запрос упал                                                                 |
+| `error`      | сама ошибка: `{ status: 404, data: ... }`                                   |
+| `refetch`    | функция «запросить заново»                                                  |
+
+### Страница постов: поиск
+
+Аргумент хука изменился — RTK Query сам делает новый запрос. `useEffect` с зависимостями писать не нужно:
+
+`src/pages/PostsPage/PostsPage.tsx`
+
+```tsx
+import { useState } from 'react';
+import { Alert, Box, Skeleton, TextField } from '@mui/material';
+import { Card } from '../../components/Card/Card';
+import { useGetPostsQuery } from '../../store/api/postsApi';
+
+export const PostsPage = () => {
+  const [search, setSearch] = useState('');
+
+  // поменялся search — RTK Query сам сделает новый запрос
+  const { data, isFetching, isError } = useGetPostsQuery({ limit: 20, search });
+
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+      <TextField
+        label="Поиск"
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+      />
+
+      {isError && <Alert severity="error">Не удалось загрузить посты</Alert>}
+      {isFetching && <Skeleton height={300} width={600} />}
+
+      {data?.results.map((post) => (
+        <Card key={post.id} postData={post} variant="search" />
+      ))}
+    </Box>
+  );
+};
+```
+
+> Каждый новый `search` — отдельная запись в кэше. Напечатали «react», стёрли, напечатали снова — второй раз ответ возьмётся из кэша.
+
+### Страница поста
+
+`src/pages/PostPage/PostPage.tsx`
+
+```tsx
+import { useParams } from 'react-router';
+import { Alert, Box, Skeleton } from '@mui/material';
+import { Card } from '../../components/Card/Card';
+import { useGetPostByIdQuery } from '../../store/api/postsApi';
+
+export const PostPage = () => {
+  const { id } = useParams();
+
+  const { data: post, isLoading, isError } = useGetPostByIdQuery(Number(id));
+
+  if (isLoading) return <Skeleton height={300} width={600} />;
+  if (isError || !post) return <Alert severity="error">Пост не найден</Alert>;
+
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+      <Card postData={post} variant="search" />
+    </Box>
+  );
+};
+```
+
+### Mutation: удаляем пост
+
+Mutation **не запускается сама**. Хук возвращает массив: функцию-запуск и состояние запроса.
+
+`src/components/DeletePostButton/DeletePostButton.tsx`
+
+```tsx
+import { Button } from '@mui/material';
+import { useDeletePostMutation } from '../../store/api/postsApi';
+
+export const DeletePostButton = ({ id }: { id: number }) => {
+  // [функция-запуск, { состояние запроса }]
+  const [deletePost, { isLoading }] = useDeletePostMutation();
+
+  const handleDelete = async () => {
+    try {
+      await deletePost(id).unwrap();
+      // список постов обновится сам: deletePost сбросил тег 'Post'
+    } catch {
+      alert('Не получилось удалить пост');
+    }
+  };
+
+  return (
+    <Button color="error" onClick={handleDelete} disabled={isLoading}>
+      Удалить
+    </Button>
+  );
+};
+```
+
+- `.unwrap()` — превращает результат в обычный Promise: успех → данные, ошибка → `catch`. Без `unwrap` ошибка не попадёт в `catch`.
+- После удаления `invalidatesTags: ['Post']` помечает кэш постов устаревшим, и `useGetPostsQuery` на главной перезапросится сам.
+
+> Создавать и удалять посты можно только с токеном (см. 6.10). Без него сервер ответит `401`.
+
+Создание поста — так же, только данные собираем в `FormData` (в посте есть файл-картинка):
+
+```tsx
+const [createPost, { isLoading }] = useCreatePostMutation();
+
+const handleSubmit = async (image: File) => {
+  const formData = new FormData();
+  formData.append('title', 'Мой пост');
+  formData.append('text', '...');        // минимум 200 символов
+  formData.append('description', '...'); // минимум 50 символов
+  formData.append('lesson_num', '6');
+  formData.append('image', image);
+
+  await createPost(formData).unwrap();
+};
+```
+
+---
+
+## 6.8. Лайки остаются в slice
+
+Лайков на сервере нет, поэтому это **клиентское** состояние — ему место в обычном slice. А вот сами посты из `postsSlice` убираем: теперь их хранит RTK Query, и `loadedPosts` больше не нужен.
+
+Храним лайки по `id` поста. Названия action и селекторов оставляем прежними — `CardFooter` менять не придётся:
+
+`src/store/postsSlice.ts`
+
+```ts
+import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
+import type { RootState } from './store';
+
+type Reactions = { likes: number; dislikes: number };
+
+type PostsState = {
+  // лайки по id поста: { 12: { likes: 3, dislikes: 0 } }
+  reactions: Record<number, Reactions>;
+};
+
+const initialState: PostsState = {
+  reactions: {},
+};
+
+export const postsSlice = createSlice({
+  name: 'fetchedPosts',
+  initialState,
+  reducers: {
+    likePostById: (state, action: PayloadAction<number>) => {
+      const id = action.payload;
+      state.reactions[id] ??= { likes: 0, dislikes: 0 };
+      state.reactions[id].likes += 1;
+    },
+    dislikePostById: (state, action: PayloadAction<number>) => {
+      const id = action.payload;
+      state.reactions[id] ??= { likes: 0, dislikes: 0 };
+      state.reactions[id].dislikes += 1;
+    },
+  },
+});
+
+export const { likePostById, dislikePostById } = postsSlice.actions;
+
+export const selectCountLikesOfPost = (id: number) => (state: RootState) =>
+  state.fetchedPosts.reactions[id]?.likes ?? 0;
+
+export const selectCountDisLikesOfPost = (id: number) => (state: RootState) =>
+  state.fetchedPosts.reactions[id]?.dislikes ?? 0;
+
+export default postsSlice.reducer;
+```
+
+Папку `src/mocks/` можно удалить — данные теперь приходят с сервера.
+
+> **Правило:** данные с сервера не копируем в свой slice через `dispatch(loadedPosts(...))`. Источник правды один — кэш RTK Query. Нужны посты в другом компоненте — просто вызываем там тот же хук: запрос не повторится, данные возьмутся из кэша.
+
+---
+
+## 6.9. Автогенерация API из Swagger
+
+Писать эндпоинты и типы руками долго, и легко ошибиться: опечатка в адресе, забыли поле в типе, на сервере поменяли ответ. Swagger уже **знает** все адреса и типы — пусть код по нему напишет генератор.
+
+Swagger-страница строится по файлу-схеме (**OpenAPI**). Её JSON лежит тут: `https://studapi.teachmeskills.by/api/schema/?format=json`. Генератор `@rtk-query/codegen-openapi` читает схему и создаёт файл с эндпоинтами, типами и хуками.
+
+### Устанавливаем
+
+```bash
+npm install -D @rtk-query/codegen-openapi esbuild-runner
+```
+
+- `@rtk-query/codegen-openapi` — сам генератор;
+- `esbuild-runner` — нужен, чтобы генератор смог прочитать конфиг на TypeScript (`.ts`). Без него будет ошибка `neither esbuild-runner nor ts-node are installed`.
+
+### Конфиг
+
+В корне проекта (рядом с `package.json`):
+
+`openapi-config.ts`
+
+```ts
+import type { ConfigFile } from '@rtk-query/codegen-openapi';
+
+const config: ConfigFile = {
+  // откуда брать описание API (тот же JSON, по которому строится Swagger)
+  schemaFile: 'https://studapi.teachmeskills.by/api/schema/?format=json',
+
+  // наш пустой createApi, в который будут добавлены эндпоинты
+  apiFile: './src/store/api/baseApi.ts',
+  apiImport: 'baseApi',
+
+  // куда положить результат
+  outputFile: './src/store/api/blogApi.generated.ts',
+  exportName: 'blogApi',
+
+  // сгенерировать хуки useXxxQuery / useXxxMutation
+  hooks: true,
+  // проставить providesTags / invalidatesTags по разделам Swagger
+  tag: true,
+
+  // берём только нужное: посты, группы и логин
+  filterEndpoints: [/^blog/, /^authJwt/],
+};
+
+export default config;
+```
+
+### Скрипт в `package.json`
+
+```json
+"scripts": {
+  "dev": "vite",
+  "build": "tsc -b && vite build",
+  "lint": "eslint .",
+  "preview": "vite preview",
+  "api:generate": "rtk-query-codegen-openapi openapi-config.ts"
+}
+```
+
+Запускаем:
+
+```bash
+npm run api:generate
+```
+
+В терминале: `Generating ./src/store/api/blogApi.generated.ts` → `Done`.
+
+### Что получилось
+
+Имена берутся из `operationId` в схеме (их видно в Swagger, если раскрыть запрос):
+
+| Запрос                     | `operationId`             | Хук                                 |
+| -------------------------- | ------------------------- | ----------------------------------- |
+| `GET /blog/posts/`         | `blog_posts_list`         | `useBlogPostsListQuery`             |
+| `GET /blog/posts/{id}/`    | `blog_posts_retrieve`     | `useBlogPostsRetrieveQuery`         |
+| `POST /blog/posts/`        | `blog_posts_create`       | `useBlogPostsCreateMutation`        |
+| `PATCH /blog/posts/{id}/`  | `blog_posts_partial_update` | `useBlogPostsPartialUpdateMutation` |
+| `DELETE /blog/posts/{id}/` | `blog_posts_destroy`      | `useBlogPostsDestroyMutation`       |
+| `GET /blog/posts/my_posts/` | `blog_posts_my_posts_list` | `useBlogPostsMyPostsListQuery`    |
+| `POST /auth/jwt/create/`   | `auth_jwt_create_create`  | `useAuthJwtCreateCreateMutation`    |
+
+Кусочек сгенерированного файла — это тот же `injectEndpoints`, что мы писали руками:
+
+```ts
+import { baseApi as api } from './baseApi';
+export const addTagTypes = ['auth', 'blog'] as const;
+const injectedRtkApi = api
+  .enhanceEndpoints({ addTagTypes })
+  .injectEndpoints({
+    endpoints: (build) => ({
+      blogPostsList: build.query<BlogPostsListApiResponse, BlogPostsListApiArg>({
+        query: (queryArg) => ({
+          url: `/blog/posts/`,
+          params: {
+            author__course_group: queryArg.authorCourseGroup,
+            limit: queryArg.limit,
+            offset: queryArg.offset,
+            ordering: queryArg.ordering,
+            search: queryArg.search,
+          },
+        }),
+        providesTags: ['blog'],
+      }),
+      // ...
+    }),
+  });
+
+export type PostRead = {
+  id: number;
+  image: string;
+  text: string;
+  date?: string;
+  lesson_num: number;
+  title: string;
+  description: string;
+  author: number;
+};
+// ...
+export const { useBlogPostsListQuery, useBlogPostsRetrieveQuery /* ... */ } = injectedRtkApi;
+```
+
+> Типы с суффиксом `Read` — то, что сервер **присылает** (есть `id`). Без суффикса — то, что мы **отправляем** (`id` нет, его выдаёт сервер).
+
+### Переходим на сгенерированный код
+
+**1. Типы.** Свои интерфейсы больше не пишем — берём сгенерированные. Остальные файлы проекта продолжают импортировать `Post` отсюда и ничего не замечают:
+
+`src/types/post.ts`
+
+```ts
+// Типы теперь берём из сгенерированного файла — они всегда совпадают с сервером
+export type {
+  PostRead as Post,
+  PaginatedPostListRead as PostsResponse,
+} from '../store/api/blogApi.generated';
+```
+
+**2. Теги.** Генератор с `tag: true` использует теги по разделам Swagger: `'blog'` и `'auth'`. В `baseApi.ts` меняем `tagTypes`:
+
+```ts
+// теги 'blog' и 'auth' генератор добавит сам; 'blog' объявляем для своего createPost
+tagTypes: ['blog'],
+```
+
+**3. Хуки.** Меняем импорты в страницах. Главное отличие: у сгенерированных хуков аргумент **всегда объект**.
+
+`src/pages/HomePage/HomePage.tsx`
+
+```tsx
+import { useBlogPostsListQuery } from '../../store/api/blogApi.generated';
+
+// ...
+const { data, isLoading, isError } = useBlogPostsListQuery({ limit: 11 });
+
+// в схеме results необязательный, поэтому ?? []
+const posts = data?.results ?? [];
+```
+
+`src/pages/PostPage/PostPage.tsx`
+
+```tsx
+import { useBlogPostsRetrieveQuery } from '../../store/api/blogApi.generated';
+
+// ...
+// было: useGetPostByIdQuery(Number(id))
+const { data: post, isLoading, isError } = useBlogPostsRetrieveQuery({ id: Number(id) });
+```
+
+Удаление: `useBlogPostsDestroyMutation()` и вызов `deletePost({ id }).unwrap()`.
+
+**4. Что генератор не умеет.** Создание поста отправляет **файл** (`multipart/form-data`). Сгенерированный `useBlogPostsCreateMutation` отправит объект как JSON, и картинка потеряется. Такой эндпоинт оставляем рукописным — ручной и сгенерированный код спокойно живут вместе в одном `baseApi`:
+
+`src/store/api/postsApi.ts`
+
+```ts
+import { baseApi } from './baseApi';
+import type { Post } from '../../types/post';
+
+// Только то, что генератор не умеет: отправка файла через FormData
+export const postsApi = baseApi.injectEndpoints({
+  endpoints: (build) => ({
+    createPost: build.mutation<Post, FormData>({
+      query: (formData) => ({ url: '/blog/posts/', method: 'POST', body: formData }),
+      invalidatesTags: ['blog'],
+    }),
+  }),
+});
+
+export const { useCreatePostMutation } = postsApi;
+```
+
+### Правила работы с генерацией
+
+- **`*.generated.ts` руками не правим.** Следующий `npm run api:generate` перезапишет все правки. Нужно что-то поменять — делаем это в своём файле через `injectEndpoints` или `enhanceEndpoints`.
+- **Бэкенд поменялся — запускаем `npm run api:generate`.** Если поле переименовали, TypeScript сразу покажет все места, где оно используется.
+- **Сгенерированный файл коммитим** в git — чтобы проект собирался без доступа к Swagger.
+
+---
+
+## 6.10. Логин и токен
+
+Создавать, менять и удалять посты можно только авторизованным. Сервер использует **JWT**: отправляем email и пароль, получаем два токена:
+
+- `access` — пропуск, живёт недолго. Его отправляем в каждом запросе в заголовке `Authorization: Bearer <access>`;
+- `refresh` — чтобы получить новый `access`, когда старый истечёт.
+
+Заголовок уже подставляет `prepareHeaders` в `baseApi.ts` (6.4) — осталось сохранить токен после логина:
+
+`src/pages/LoginPage/LoginPage.tsx`
+
+```tsx
+import { useState, type FormEvent } from 'react';
+import { useNavigate } from 'react-router';
+import { Alert, Box, Button, TextField } from '@mui/material';
+import { useAuthJwtCreateCreateMutation } from '../../store/api/blogApi.generated';
+import { useAuth } from '../../context/AuthContext';
+
+export const LoginPage = () => {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const navigate = useNavigate();
+  const { login } = useAuth();
+
+  const [createToken, { isLoading, isError }] = useAuthJwtCreateCreateMutation();
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    try {
+      // POST /auth/jwt/create/ → { access, refresh }
+      const tokens = await createToken({
+        tokenObtainPairRequest: { email, password },
+      }).unwrap();
+
+      localStorage.setItem('access', tokens.access);
+      localStorage.setItem('refresh', tokens.refresh);
+      login();
+      navigate('/posts');
+    } catch {
+      // ошибку покажет isError
+    }
+  };
+
+  return (
+    <Box component="form" onSubmit={handleSubmit} sx={{ display: 'grid', gap: 2, maxWidth: 360 }}>
+      <TextField label="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
+      <TextField
+        label="Пароль"
+        type="password"
+        value={password}
+        onChange={(e) => setPassword(e.target.value)}
+      />
+      {isError && <Alert severity="error">Неверный email или пароль</Alert>}
+      <Button type="submit" variant="contained" disabled={isLoading}>
+        Войти
+      </Button>
+    </Box>
+  );
+};
+```
+
+Добавьте маршрут в `App.tsx`, например `<Route path="/login" element={<LoginPage />} />`.
+
+> Аккаунт создаётся через `POST /auth/users/` и подтверждается письмом. `access`-токен живёт ограниченное время: когда сервер начнёт отвечать `401`, нужно получить новый через `/auth/jwt/refresh/` или просто войти заново. Автоматическое обновление токена — отдельная тема.
+
+---
+
+## 6.11. Проверяем
+
+1. `npm run dev`, открываем главную. Во вкладке **Network** (F12) — запрос `posts/?limit=11`, на странице — посты с сервера.
+2. Переходим на «О проекте» и обратно — **нового запроса нет**, посты появляются сразу: сработал кэш.
+3. В **Redux DevTools** видно ветку `api` в state и actions вида `api/executeQuery/pending` → `api/executeQuery/fulfilled`.
+4. На `/posts` печатаем в поиск — на каждое изменение уходит запрос с `?search=...`.
+5. Ставим лайк — счётчик растёт, на сервер ничего не уходит (лайки в `postsSlice`).
+6. Логинимся, удаляем свой пост — список перезапрашивается сам.
+
+> **Кэш живёт 60 секунд** после того, как последний компонент перестал использовать данные. Потом запись удаляется, и следующий заход сделает запрос заново. Время меняется опцией `keepUnusedDataFor` в `createApi`.
+
+---
+
+## 6.12. Итоговая структура
+
+```
+react-blog/
+├── openapi-config.ts              # настройки генератора
+├── package.json                   # "api:generate": "rtk-query-codegen-openapi openapi-config.ts"
+└── src/
+    ├── pages/
+    │   ├── HomePage/              # useBlogPostsListQuery
+    │   ├── PostsPage/             # useBlogPostsListQuery + поиск
+    │   ├── PostPage/              # useBlogPostsRetrieveQuery
+    │   └── LoginPage/             # useAuthJwtCreateCreateMutation
+    ├── store/
+    │   ├── api/
+    │   │   ├── baseApi.ts             # createApi: baseUrl, токен, tagTypes
+    │   │   ├── blogApi.generated.ts   # сгенерирован, руками не трогаем
+    │   │   └── postsApi.ts            # свои эндпоинты (createPost с FormData)
+    │   ├── hooks.ts
+    │   ├── postsSlice.ts          # только лайки
+    │   ├── selectedPostSlice.ts
+    │   └── store.ts               # + baseApi.reducer и baseApi.middleware
+    └── types/
+        └── post.ts                # реэкспорт PostRead as Post
+```
+
+Новый запрос к серверу:
+
+1. Есть в Swagger → `npm run api:generate`, берём готовый хук из `blogApi.generated.ts`.
+2. Нет или генератор не справился → пишем руками через `baseApi.injectEndpoints`.
+3. Чтение — `useXxxQuery(аргументы)`, изменение — `const [mutate] = useXxxMutation()` и `mutate(...).unwrap()`.
+4. Mutation должна сбрасывать (`invalidatesTags`) теги, которые дают (`providesTags`) нужные query.
+
+---
+
+## 6.13. Частые ошибки
+
+- **Забыли `baseApi.middleware` в store** — в консоли предупреждение `Middleware for RTK-Query API at reducerPath "api" has not been added to the store`, запросы не работают как надо.
+- **Забыли `[baseApi.reducerPath]: baseApi.reducer`** — в консоли ошибка `No data found at state.api. Did you forget to add the reducer to the store?`, данных нет.
+- **Импорт из `@reduxjs/toolkit/query`** вместо `@reduxjs/toolkit/query/react` — хуков `useXxxQuery` не будет.
+- **Вызываем хук в обработчике клика или в условии** — это хук, правила те же: только на верхнем уровне компонента. Для действий по клику — mutation.
+- **Ждём, что mutation запустится сама** — нет, нужно вызвать функцию из массива: `const [deletePost] = useDeletePostMutation()` → `deletePost(id)`.
+- **`try / catch` без `.unwrap()`** — ошибка не попадёт в `catch`, `await` вернёт `{ error }`.
+- **Список не обновился после создания или удаления** — mutation не сбрасывает тот тег, который даёт query. Проверьте `providesTags` и `invalidatesTags`.
+- **Копируем ответ в свой slice** через `dispatch(loadedPosts(data))` — два источника правды. Данные с сервера берём только из хука.
+- **Правим `blogApi.generated.ts` руками** — правки пропадут после следующей генерации.
+- **Аргумент сгенерированного хука не объектом**: `useBlogPostsRetrieveQuery(5)` — нужно `useBlogPostsRetrieveQuery({ id: 5 })`.
+- **`401 Unauthorized`** — нет токена или он истёк. Проверьте `localStorage.getItem('access')` и заголовок `Authorization` во вкладке Network.
+- **Забыли слеш в конце адреса**: `/blog/posts` вместо `/blog/posts/` — сервер ответит редиректом `301`. `GET` переживёт это лишним запросом, а `POST` и `DELETE` сломаются.
+
+---
+
+# Глава 7. HTTP и работа с API
+
+## 7.1. HTTP-запрос: повторение
+
+Каждый раз, когда фронтенд что-то просит у сервера, уходит **HTTP-запрос**. В ответ приходит **HTTP-ответ**. Посмотрим на настоящий запрос к нашему серверу.
+
+*Запрос*
+
+```none
+GET /blog/posts/?limit=2&search=react HTTP/1.1    ← метод, путь, параметры
+Host: studapi.teachmeskills.by                    ← заголовки
+Accept: application/json
+Authorization: Bearer eyJhbGciOiJIUzI1NiIs...
+                                                  ← пустая строка
+                                                  ← тело (у GET его нет)
+```
+
+*Ответ*
+
+```none
+HTTP/1.1 200 OK                                   ← код ответа
+Content-Type: application/json                    ← заголовки
+Allow: GET, POST, HEAD, OPTIONS
+
+{"count":17,"next":"...","previous":null,"results":[...]}   ← тело
+```
+
+Из чего состоит запрос:
+
+| Часть         | Что это                                  | Пример                                    |
+| ------------- | ---------------------------------------- | ----------------------------------------- |
+| **Метод**     | что хотим сделать                        | `GET`, `POST`, `DELETE`                   |
+| **URL**       | куда стучимся                            | `https://studapi.teachmeskills.by/blog/posts/` |
+| **Параметры** | уточнения после `?`, через `&`           | `?limit=2&search=react`                   |
+| **Заголовки** | служебная информация о запросе           | `Authorization: Bearer ...`               |
+| **Тело**      | данные, которые отправляем               | JSON или `FormData` с картинкой           |
+
+Разберём адрес по частям:
+
+```none
+https://studapi.teachmeskills.by/blog/posts/?limit=2&search=react
+└─┬──┘  └──────────┬──────────┘└────┬─────┘ └────────┬─────────┘
+протокол         домен             путь       query-параметры
+```
+
+### Методы
+
+| Метод    | Что делает                    | Тело  | В нашем API                                |
+| -------- | ----------------------------- | ----- | ------------------------------------------ |
+| `GET`    | получить данные               | нет   | `GET /blog/posts/` — список постов         |
+| `POST`   | создать                       | есть  | `POST /blog/posts/` — создать пост         |
+| `PUT`    | заменить **целиком**          | есть  | `PUT /blog/posts/{id}/` — все поля поста   |
+| `PATCH`  | изменить **часть**            | есть  | `PATCH /blog/posts/{id}/` — только title   |
+| `DELETE` | удалить                       | нет   | `DELETE /blog/posts/{id}/` — удалить пост  |
+
+`PUT` и `PATCH` часто путают. `PUT` — «вот новый пост целиком» (забыли поле — сервер ответит ошибкой). `PATCH` — «поменяй только это»:
+
+*PATCH: меняем только заголовок*
+
+```ts
+const formData = new FormData();
+formData.append('title', 'Новый заголовок');
+
+await fetch('https://studapi.teachmeskills.by/blog/posts/1862/', {
+  method: 'PATCH',
+  headers: { Authorization: `Bearer ${localStorage.getItem('access')}` },
+  body: formData,
+});
+```
+
+> Почему `FormData`, а не JSON? Посмотрите в Swagger блок **Request body** у `PATCH /blog/posts/{id}/`: сервер принимает `multipart/form-data`. Формат тела всегда смотрим в документации.
+
+### Заголовки
+
+| Заголовок        | Где      | Зачем                                                         |
+| ---------------- | -------- | ------------------------------------------------------------- |
+| `Content-Type`   | запрос   | в каком формате тело: `application/json`, `multipart/form-data` |
+| `Accept`         | запрос   | в каком формате хотим ответ                                   |
+| `Authorization`  | запрос   | кто мы: `Bearer <access-токен>`                               |
+| `Content-Type`   | ответ    | в каком формате пришёл ответ                                  |
+| `Allow`          | ответ    | какие методы можно для этого адреса                           |
+
+Запрос со всеми частями на `fetch`:
+
+*fetch: логин*
+
+```ts
+const response = await fetch('https://studapi.teachmeskills.by/auth/jwt/create/', {
+  method: 'POST',                                     // метод
+  headers: { 'Content-Type': 'application/json' },   // заголовки
+  body: JSON.stringify({ email, password }),          // тело
+});
+
+const tokens = await response.json(); // { access, refresh }
+```
+
+> **Важно:** для `FormData` заголовок `Content-Type` **не ставим**. Браузер сам напишет `multipart/form-data; boundary=...`. Если указать руками — пропадёт `boundary`, и сервер не разберёт файл.
+
+> Все запросы видно в браузере: **F12 → Network**. Кликаем по запросу: **Headers** — метод, адрес, заголовки; **Payload** — тело и параметры; **Response** — что ответил сервер.
+
+---
+
+## 7.2. Коды ответа HTTP
+
+Первая строка ответа — **код** (статус). По первой цифре сразу понятно, что произошло:
+
+| Группа | Смысл                  | Кто виноват       |
+| ------ | ---------------------- | ----------------- |
+| `1xx`  | информационные         | — (не встречаем)  |
+| `2xx`  | успех                  | все молодцы       |
+| `3xx`  | перенаправление        | адрес поменялся   |
+| `4xx`  | ошибка **клиента**     | мы: не тот запрос |
+| `5xx`  | ошибка **сервера**     | бэкенд            |
+
+Коды, которые можно получить от нашего сервера (проверьте сами в Swagger или Postman):
+
+| Код   | Название              | Когда                                   | Пример                                                   |
+| ----- | --------------------- | --------------------------------------- | -------------------------------------------------------- |
+| `200` | OK                    | всё получилось, есть тело               | `GET /blog/posts/`                                       |
+| `201` | Created               | создали запись                          | частый ответ на `POST` в других API                      |
+| `204` | No Content            | получилось, тела нет                    | `DELETE /blog/posts/{id}/`, у нас и `POST /blog/posts/`  |
+| `301` | Moved Permanently     | адрес переехал                          | `GET /blog/posts` — без слеша в конце                    |
+| `400` | Bad Request           | неправильные данные                     | `POST /auth/jwt/create/` с пустым телом                  |
+| `401` | Unauthorized          | не знаем, кто вы                        | неверный пароль или истёк токен                          |
+| `403` | Forbidden             | знаем, кто вы, но нельзя                | например, изменить чужой пост                            |
+| `404` | Not Found             | такого нет                              | `GET /blog/posts/999999/`                                |
+| `500` | Internal Server Error | сервер сломался                         | не наша вина, но показать ошибку надо                    |
+
+Тело ошибки тоже полезно — сервер объясняет, что не так:
+
+*Ответы с ошибками*
+
+```json
+// 404  GET /blog/posts/999999/
+{ "detail": "Not found." }
+
+// 400  POST /auth/jwt/create/  с телом {}
+{ "email": ["This field is required."], "password": ["This field is required."] }
+
+// 401  POST /auth/jwt/create/  с неверным паролем
+{ "detail": "No active account found with the given credentials" }
+```
+
+> **Важно:** `fetch` **не считает ошибкой** ответы `4xx` и `5xx`. Промис отклоняется только если сети нет совсем. Код надо проверять самим:
+
+*fetch: проверяем код*
+
+```ts
+const response = await fetch('https://studapi.teachmeskills.by/blog/posts/999999/');
+
+console.log(response.status); // 404
+console.log(response.ok);     // false — но catch НЕ сработает
+
+if (!response.ok) {
+  throw new Error(`Ошибка ${response.status}`);
+}
+const post = await response.json();
+```
+
+Как реагировать в интерфейсе:
+
+| Код         | Что показываем                                    |
+| ----------- | ------------------------------------------------- |
+| `400`       | ошибки под полями формы (из тела ответа)          |
+| `401`       | отправляем на страницу логина                     |
+| `403`       | «Нет прав», прячем кнопку                         |
+| `404`       | «Пост не найден»                                  |
+| `5xx`, сеть | «Что-то пошло не так, попробуйте позже»           |
+
+---
+
+## 7.3. fetch: свой помощник для запросов
+
+`fetch` встроен в браузер — ничего ставить не нужно. Но если писать его «голым» в каждом компоненте, одно и то же повторяется снова и снова. Поэтому один раз пишем небольшой помощник `request` и дальше пользуемся только им:
+
+| Задача                       | «Голый» `fetch`                          | Наш `request`                            |
+| ---------------------------- | ---------------------------------------- | ---------------------------------------- |
+| Адрес сервера                | целиком в каждом запросе                 | один раз в `BASE_URL`                    |
+| Query-параметры              | собираем строку руками                   | `{ params: { limit: 10 } }`              |
+| Отправить JSON               | `JSON.stringify` + заголовок             | просто объект: `{ body: data }`          |
+| Токен                        | заголовок в каждом запросе               | подставляется сам                        |
+| Ошибка на `4xx` / `5xx`      | нет, проверяем `response.ok`             | **да**, попадаем в `catch`               |
+| Разобрать JSON               | `await response.json()`                  | сразу возвращает данные                  |
+
+### Первый запрос
+
+*GET с параметрами*
+
+```ts
+// URLSearchParams собирает ?limit=2&search=react и сам кодирует кириллицу
+const params = new URLSearchParams({ limit: '2', search: 'react' });
+
+const response = await fetch(`https://studapi.teachmeskills.by/blog/posts/?${params}`);
+
+response.status;                      // 200
+response.headers.get('Content-Type'); // 'application/json'
+const data = await response.json();   // { count: 17, next: '...', previous: null, results: [...] }
+```
+
+*POST с JSON*
+
+```ts
+const response = await fetch('https://studapi.teachmeskills.by/auth/jwt/create/', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' }, // говорим серверу, что в теле JSON
+  body: JSON.stringify({ email, password }),       // объект → строка
+});
+```
+
+> `URLSearchParams` принимает только строки, поэтому `limit: '2'`, а не `2`. И `undefined` он превратит в строку `'undefined'` — пустые параметры нужно выкидывать самим. Это сделает наш помощник.
+
+### Помощник request
+
+`src/api/http.ts`
+
+```ts
+const BASE_URL = 'https://studapi.teachmeskills.by';
+
+// Ошибка с кодом ответа и телом — чтобы в catch понимать, что случилось
+export class ApiError extends Error {
+  status: number;
+  data: unknown;
+
+  constructor(status: number, data: unknown) {
+    super(`Ошибка ${status}`);
+    this.status = status;
+    this.data = data;
+  }
+}
+
+type Params = Record<string, string | number | boolean | null | undefined>;
+
+interface RequestOptions {
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  params?: Params;      // → ?limit=10&search=react
+  body?: unknown;       // объект → JSON, FormData → как есть
+  signal?: AbortSignal; // чтобы отменить запрос
+}
+
+// тело ответа: у 204 его нет, а 500 может прийти HTML-страницей
+const parseBody = (text: string) => {
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+};
+
+export const request = async <T>(
+  url: string,
+  { method = 'GET', params, body, signal }: RequestOptions = {},
+): Promise<T> => {
+  // 1. Query-параметры: пустые выкидываем, остальное кодирует URLSearchParams
+  const query = new URLSearchParams();
+  Object.entries(params ?? {}).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== '') {
+      query.set(key, String(value));
+    }
+  });
+  const qs = query.toString();
+
+  // 2. Заголовки: токен, если он есть
+  const headers = new Headers();
+  const token = localStorage.getItem('access');
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+
+  // 3. Тело: FormData — как есть (Content-Type браузер поставит сам), объект — в JSON
+  let payload: BodyInit | undefined;
+  if (body instanceof FormData) {
+    payload = body;
+  } else if (body !== undefined) {
+    headers.set('Content-Type', 'application/json');
+    payload = JSON.stringify(body);
+  }
+
+  const response = await fetch(`${BASE_URL}${url}${qs ? `?${qs}` : ''}`, {
+    method,
+    headers,
+    body: payload,
+    signal,
+  });
+
+  const data = parseBody(await response.text());
+
+  // 4. 4xx / 5xx — fetch сам не бросает ошибку, бросаем мы
+  if (!response.ok) throw new ApiError(response.status, data);
+
+  return data as T;
+};
+```
+
+Что здесь важно:
+
+1. **Один `BASE_URL`.** Поменялся сервер — меняем одну строку.
+2. **Пустые параметры выкидываем**: `{ search: undefined }` не превратится в `?search=undefined`.
+3. **`FormData` не трогаем.** Для картинок отправляем `FormData`, и заголовок `Content-Type` не ставим: браузер сам допишет `boundary` (7.1).
+4. **`response.text()`, а не `response.json()`.** У `204` тела нет, и `json()` упал бы. А `500` может прийти HTML-страницей. Читаем текст и пробуем разобрать.
+5. **`ApiError`** — своя ошибка с `status` и `data`. Теперь `4xx` и `5xx` попадают в `catch`, как и должны.
+6. **`<T>`** — тип ответа подсказываем при вызове: `request<Post>('/blog/posts/1/')`.
+
+### Все запросы к постам в одном месте
+
+`src/api/posts.ts`
+
+```ts
+import { request } from './http';
+import type { Post } from '../types/post';
+
+// ответ любого списка с пагинацией
+export interface Paginated<T> {
+  count: number;
+  next: string | null;
+  previous: string | null;
+  results: T[];
+}
+
+// что можно передать в GET /blog/posts/
+export interface PostsParams {
+  limit?: number;
+  offset?: number;
+  search?: string;
+  ordering?: string;
+  author__course_group?: number;
+}
+
+export const postsService = {
+  getList: (params: PostsParams, signal?: AbortSignal) =>
+    request<Paginated<Post>>('/blog/posts/', { params: { ...params }, signal }),
+
+  getById: (id: number) => request<Post>(`/blog/posts/${id}/`),
+
+  create: (formData: FormData) => request('/blog/posts/', { method: 'POST', body: formData }),
+
+  update: (id: number, formData: FormData) =>
+    request<Post>(`/blog/posts/${id}/`, { method: 'PATCH', body: formData }),
+
+  remove: (id: number) => request(`/blog/posts/${id}/`, { method: 'DELETE' }),
+};
+```
+
+Компоненты больше не знают ни адреса сервера, ни как устроен `fetch`: они просто вызывают `postsService.getList(...)`.
+
+### Обработка ошибок
+
+```ts
+import { ApiError } from './http';
+
+try {
+  const post = await postsService.getById(999999);
+} catch (error) {
+  if (error instanceof ApiError) {
+    error.status; // 404
+    error.data;   // { detail: 'Not found.' }
+  } else if (error instanceof DOMException && error.name === 'AbortError') {
+    // запрос отменили сами через AbortController — это не ошибка
+  } else {
+    // TypeError: Failed to fetch — сервер не ответил (нет сети, CORS)
+  }
+}
+```
+
+| Что пришло в `catch`        | Что случилось                         |
+| --------------------------- | ------------------------------------- |
+| `ApiError`                  | сервер ответил `4xx` / `5xx`          |
+| `DOMException` `AbortError` | мы сами отменили запрос               |
+| `TypeError`                 | ответа нет: сеть, CORS, сервер лежит  |
+
+---
+
+## 7.4. Инструменты: Swagger и Postman
+
+Прежде чем писать код, запрос надо **попробовать руками**: какие параметры, что приходит в ответ, какие ошибки. Для этого два инструмента.
+
+### Swagger
+
+Открываем [Swagger нашего API](https://studapi.teachmeskills.by/api/schema/swagger-ui/#/blog/blog_posts_retrieve) — ссылка ведёт сразу на `GET /blog/posts/{id}/`.
+
+1. Раскрываем блок **GET /blog/posts/{id}/**.
+2. Жмём **Try it out**, в поле `id` пишем `1862`.
+3. Жмём **Execute**.
+4. Смотрим ниже:
+   - **Curl** — тот же запрос командой для терминала;
+   - **Request URL** — точный адрес, который ушёл на сервер;
+   - **Server response** — код (`200`), тело и заголовки ответа.
+5. Пробуем `id` = `999999` — видим `404` и `{ "detail": "Not found." }`.
+
+Что ещё есть в Swagger:
+
+- **Parameters** — какие query-параметры принимает адрес. У `GET /blog/posts/` это `limit`, `offset`, `search`, `ordering`, `author__course_group`.
+- **Request body** — что и в каком формате отправлять (для `POST`, `PATCH`).
+- **Responses** — какие коды и тела возможны.
+- **Schemas** (внизу страницы) — все типы: какие поля у `Post`, какие обязательные, ограничения (`title` — до 250 символов, `text` — от 200).
+- Кнопка **Authorize** (замок справа вверху) — вставляем `access`-токен без слова `Bearer`, и все запросы пойдут с авторизацией.
+
+### Postman
+
+[Postman](https://www.postman.com/downloads/) — программа для отправки запросов. В отличие от Swagger, запросы в ней **сохраняются**, их можно собрать в коллекцию и передать коллеге.
+
+**Запрос на список постов:**
+
+1. **New → HTTP**, метод `GET`, адрес `https://studapi.teachmeskills.by/blog/posts/`.
+2. Вкладка **Params**: `limit` = `5`, `search` = `react`, `ordering` = `-date`. Postman сам допишет их в адрес.
+3. **Send**. Внизу — тело ответа, код `200 OK`, время и размер, вкладка **Headers**.
+
+**Логин и токен:**
+
+1. `POST https://studapi.teachmeskills.by/auth/jwt/create/`
+2. **Body → raw → JSON**:
+
+```json
+{ "email": "you@mail.com", "password": "your-password" }
+```
+
+3. **Send** — в ответе `access` и `refresh`.
+4. Чтобы не копировать токен руками, во вкладке **Scripts → Post-response** пишем:
+
+```js
+pm.environment.set('access', pm.response.json().access);
+```
+
+5. В других запросах: вкладка **Authorization → Bearer Token**, значение `{{access}}`.
+
+**Переменные окружения.** Создаём **Environment** с переменной `baseUrl` = `https://studapi.teachmeskills.by` и пишем адреса как `{{baseUrl}}/blog/posts/`. Поменялся сервер — меняем одну переменную.
+
+**Импорт всего API.** **Import** → вставляем `https://studapi.teachmeskills.by/api/schema/?format=json` → Postman сам создаст коллекцию со всеми запросами из Swagger.
+
+| Инструмент | Когда удобен                                                              |
+| ---------- | ------------------------------------------------------------------------- |
+| Swagger    | быстро посмотреть документацию и попробовать запрос, ничего не ставя       |
+| Postman    | сохранить запросы, переменные, токен; повторять одно и то же много раз    |
+| Network    | посмотреть, что **на самом деле** отправляет наш фронтенд                 |
+
+---
+
+## 7.5. Получаем данные с API
+
+Соберём хук, который грузит посты через наш `postsService`. Он показывает всё, что нужно при загрузке данных: состояние загрузки, ошибку и отмену старого запроса.
+
+`src/hooks/usePosts.ts`
+
+```ts
+import { useEffect, useState } from 'react';
+import { postsService, type Paginated, type PostsParams } from '../api/posts';
+import { ApiError } from '../api/http';
+import type { Post } from '../types/post';
+
+export const usePosts = (params: PostsParams) => {
+  const [data, setData] = useState<Paginated<Post> | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  // объект params новый на каждой отрисовке — в зависимости кладём примитивы
+  const { limit, offset, search, ordering, author__course_group } = params;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setIsLoading(true);
+    setError(null);
+
+    postsService
+      .getList({ limit, offset, search, ordering, author__course_group }, controller.signal)
+      .then(setData)
+      .catch((err) => {
+        if (controller.signal.aborted) return; // запрос отменили сами — это не ошибка
+        setError(err instanceof ApiError ? `Ошибка ${err.status}` : 'Нет соединения с сервером');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setIsLoading(false);
+      });
+
+    // параметры поменялись или ушли со страницы — отменяем старый запрос
+    return () => controller.abort();
+  }, [limit, offset, search, ordering, author__course_group]);
+
+  return { data, isLoading, error };
+};
+```
+
+Использование:
+
+```tsx
+const { data, isLoading, error } = usePosts({ limit: 10, ordering: '-date' });
+
+if (isLoading) return <Skeleton height={300} />;
+if (error) return <Alert severity="error">{error}</Alert>;
+
+return data?.results.map((post) => <Card key={post.id} postData={post} />);
+```
+
+Зачем `AbortController`: пользователь быстро печатает «r», «re», «rea»… — уходят три запроса. Ответы могут прийти **в любом порядке**, и на экране окажется результат для «re». Отмена старого запроса это исключает.
+
+### А как же RTK Query?
+
+В нашем проекте посты уже грузит RTK Query (глава 6) — он делает всё то же самое: загрузка, ошибки, отмена, плюс кэш. Тот же запрос — одна строка:
+
+```tsx
+const { data, isLoading, isError } = useBlogPostsListQuery({ limit: 10, ordering: '-date' });
+```
+
+| Когда                                          | Чем грузим                    |
+| ---------------------------------------------- | ----------------------------- |
+| Проект с Redux Toolkit (наш блог)              | RTK Query                     |
+| Проект без Redux, простой запрос               | `request` + `useEffect`       |
+| Код не в компоненте (скрипт, утилита)          | `request` / `fetch`           |
+
+> Внутри RTK Query тоже `fetch`: `fetchBaseQuery({ baseUrl, prepareHeaders })` — такая же обёртка, как наш `request`. Общий адрес, токен в заголовке, разбор JSON и ошибки по коду ответа.
+
+---
+
+## 7.6. Поиск, фильтр, сортировка
+
+На сервере **1418 постов**, а к нам приходит страница из 10. Если фильтровать массив на фронтенде, найдём только среди этих 10. Поэтому искать, фильтровать и сортировать просим **сервер** — через query-параметры.
+
+| Операция     | Параметр               | Пример                       | Что вернёт                                    |
+| ------------ | ---------------------- | ---------------------------- | --------------------------------------------- |
+| Поиск        | `search`               | `?search=react`              | посты, где в заголовке или тексте есть «react» (17 шт.) |
+| Фильтр       | `author__course_group` | `?author__course_group=1`    | посты авторов из группы с `id = 1` (8 шт.)    |
+| Сортировка   | `ordering`             | `?ordering=-date`            | сначала новые                                 |
+
+Параметры комбинируются:
+
+```none
+/blog/posts/?search=react&author__course_group=1&ordering=-date&limit=10&offset=0
+```
+
+### Сортировка: `ordering`
+
+Пишем имя поля. Минус впереди — по убыванию.
+
+| Значение        | Порядок                       |
+| --------------- | ----------------------------- |
+| `date`          | сначала старые                |
+| `-date`         | сначала новые                 |
+| `title`         | по названию А → Я             |
+| `-title`        | по названию Я → А             |
+| `lesson_num`    | по номеру урока, по возрастанию |
+| `-lesson_num`   | по номеру урока, по убыванию  |
+
+> Неизвестное поле (`?ordering=foo`) сервер **молча игнорирует** и отдаёт посты в обычном порядке. Ошибки не будет — если сортировка «не работает», проверьте имя поля.
+
+### Фильтр по группе: `author__course_group`
+
+Список групп берём с сервера: `GET /blog/groups/` → `{ id, name }`. `id` группы передаём в фильтр.
+
+```json
+{ "count": 20, "results": [{ "id": 1, "name": "JS 1" }, { "id": 2, "name": "JS TEST 2" }, ...] }
+```
+
+### Один и тот же запрос тремя способами
+
+```ts
+// 1. fetch — строку собираем сами, кириллицу кодируем
+const search = encodeURIComponent('Основы');
+fetch(`https://studapi.teachmeskills.by/blog/posts/?search=${search}&ordering=-date`);
+
+// 2. наш request (7.3) — объектом, кодирует сам
+request('/blog/posts/', { params: { search: 'Основы', ordering: '-date' } });
+
+// 3. RTK Query (сгенерированный хук) — имена в camelCase!
+useBlogPostsListQuery({ search: 'Основы', ordering: '-date', authorCourseGroup: 1 });
+```
+
+> В проекте уже есть помощник `buildQs` (`src/shared/build-qs.ts`): `buildQs('/blog/posts/', { search: 'Основы', limit: 10 })` → `/blog/posts/?search=%D0%9E...&limit=10`. Пустые `null` / `undefined` выкидывает сам.
+
+### Поиск без лишних запросов: debounce
+
+Если отправлять запрос на каждую букву, слово «react» — это 5 запросов. **Debounce** («подождать, пока успокоится»): запрос уходит, только когда пользователь перестал печатать на 500 мс.
+
+`src/hooks/useDebounce.ts`
+
+```ts
+import { useEffect, useState } from 'react';
+
+// возвращает value, но только после того, как оно delay мс не менялось
+export const useDebounce = <T>(value: T, delay = 500): T => {
+  const [debounced, setDebounced] = useState(value);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(value), delay);
+    // value поменялось раньше — старый таймер отменяем
+    return () => clearTimeout(timer);
+  }, [value, delay]);
+
+  return debounced;
+};
+```
+
+```tsx
+const [search, setSearch] = useState('');
+const debouncedSearch = useDebounce(search, 500);
+
+// в поле — search (меняется сразу), в запрос — debouncedSearch
+useBlogPostsListQuery({ search: debouncedSearch || undefined });
+```
+
+---
+
+## 7.7. Пагинация
+
+Отдать все 1418 постов разом — долго и тяжело. Сервер отдаёт их **страницами**. У нас пагинация через `limit` и `offset`:
+
+- `limit` — сколько постов на странице;
+- `offset` — сколько постов пропустить с начала.
+
+| Страница | `limit` | `offset` | Какие посты  |
+| -------- | ------- | -------- | ------------ |
+| 1        | 10      | 0        | 1–10         |
+| 2        | 10      | 10       | 11–20        |
+| 3        | 10      | 20       | 21–30        |
+| *N*      | 10      | (N − 1) × 10 |          |
+
+В ответе сервер подсказывает, что дальше:
+
+```json
+{
+  "count": 1418,
+  "next": "http://studapi.teachmeskills.by/blog/posts/?limit=10&offset=20",
+  "previous": "http://studapi.teachmeskills.by/blog/posts/?limit=10",
+  "results": [ ... 10 постов ... ]
+}
+```
+
+| Поле       | Что это                                        |
+| ---------- | ---------------------------------------------- |
+| `count`    | сколько **всего** постов (с учётом поиска и фильтра) |
+| `next`     | адрес следующей страницы, `null` — это последняя |
+| `previous` | адрес предыдущей, `null` — это первая          |
+| `results`  | посты текущей страницы                         |
+
+Две формулы, которые нужны всегда:
+
+```ts
+const offset = (page - 1) * LIMIT;                  // номер страницы → offset
+const pageCount = Math.ceil(count / LIMIT);          // сколько всего страниц: 1418 / 10 → 142
+```
+
+Проверьте последнюю страницу: `?limit=2&offset=1416` — придут 2 поста и `"next": null`.
+
+> **Важно:** изменили поиск, фильтр или сортировку — **сбрасываем страницу на первую**. Иначе можно остаться на 50-й странице, когда по новому поиску постов всего 17.
+
+Для страниц в MUI есть готовый компонент:
+
+```tsx
+import { Pagination } from '@mui/material';
+
+<Pagination
+  count={pageCount}                         // сколько всего страниц
+  page={page}                               // текущая (с 1)
+  onChange={(_, value) => setPage(value)}   // value — номер новой страницы
+/>
+```
+
+---
+
+## 7.8. Собираем страницу постов
+
+Соберём всё вместе на `/posts`: поиск, фильтр по группе, сортировка и страницы.
+
+Где хранить фильтры? В `useState` они пропадут при перезагрузке, а ссылку на «вторую страницу поиска react» не отправить другу. Поэтому храним их **в адресе**: `/posts?search=react&group=1&ordering=-date&page=2`. Читаем и пишем через `useSearchParams` из `react-router`.
+
+`src/pages/PostsPage/PostsPage.tsx`
+
+```tsx
+import { useSearchParams } from 'react-router';
+import {
+  Alert, Box, FormControl, InputLabel, MenuItem, Pagination,
+  Select, Skeleton, Stack, TextField, Typography,
+} from '@mui/material';
+import { Card } from '../../components/Card/Card';
+import {
+  useBlogGroupsListQuery,
+  useBlogPostsListQuery,
+} from '../../store/api/blogApi.generated';
+import { useDebounce } from '../../hooks/useDebounce';
+
+const LIMIT = 10;
+
+const SORT_OPTIONS = [
+  { value: '-date', label: 'Сначала новые' },
+  { value: 'date', label: 'Сначала старые' },
+  { value: 'title', label: 'По названию' },
+  { value: '-lesson_num', label: 'По номеру урока' },
+];
+
+export const PostsPage = () => {
+  // всё состояние фильтров живёт в адресе: /posts?search=react&group=1&ordering=-date&page=2
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const search = searchParams.get('search') ?? '';
+  const group = searchParams.get('group') ?? '';           // '' — все группы
+  const ordering = searchParams.get('ordering') ?? '-date';
+  const page = Number(searchParams.get('page') ?? 1);
+
+  // в поле текст меняется сразу, а запрос уходит через 500 мс после последней буквы
+  const debouncedSearch = useDebounce(search, 500);
+
+  // меняем часть параметров, остальные оставляем как есть
+  const updateParams = (changes: Record<string, string>) => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        Object.entries(changes).forEach(([key, value]) => {
+          if (value) next.set(key, value);
+          else next.delete(key); // пустое значение — убираем из адреса
+        });
+        return next;
+      },
+      { replace: true }, // не засоряем историю каждой буквой
+    );
+  };
+
+  // любой фильтр меняет набор постов → возвращаемся на 1-ю страницу
+  const changeFilter = (key: string, value: string) => updateParams({ [key]: value, page: '' });
+
+  const { data, isLoading, isFetching, isError } = useBlogPostsListQuery({
+    limit: LIMIT,
+    offset: (page - 1) * LIMIT,
+    search: debouncedSearch || undefined,
+    ordering,
+    authorCourseGroup: group ? Number(group) : undefined,
+  });
+
+  const { data: groups } = useBlogGroupsListQuery({ limit: 100 });
+
+  const posts = data?.results ?? [];
+  const pageCount = Math.ceil((data?.count ?? 0) / LIMIT);
+
+  return (
+    <Stack spacing={2}>
+      <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
+        <TextField
+          label="Поиск"
+          value={search}
+          onChange={(e) => changeFilter('search', e.target.value)}
+          fullWidth
+        />
+
+        <FormControl sx={{ minWidth: 180 }}>
+          <InputLabel id="group-label">Группа</InputLabel>
+          <Select
+            labelId="group-label"
+            label="Группа"
+            value={group}
+            onChange={(e) => changeFilter('group', e.target.value)}
+          >
+            <MenuItem value="">Все группы</MenuItem>
+            {groups?.results?.map((g) => (
+              <MenuItem key={g.id} value={String(g.id)}>{g.name}</MenuItem>
+            ))}
+          </Select>
+        </FormControl>
+
+        <FormControl sx={{ minWidth: 200 }}>
+          <InputLabel id="sort-label">Сортировка</InputLabel>
+          <Select
+            labelId="sort-label"
+            label="Сортировка"
+            value={ordering}
+            onChange={(e) => changeFilter('ordering', e.target.value)}
+          >
+            {SORT_OPTIONS.map((o) => (
+              <MenuItem key={o.value} value={o.value}>{o.label}</MenuItem>
+            ))}
+          </Select>
+        </FormControl>
+      </Stack>
+
+      <Typography color="text.secondary">Найдено: {data?.count ?? 0}</Typography>
+
+      {isError && <Alert severity="error">Не удалось загрузить посты</Alert>}
+
+      {isLoading ? (
+        <Skeleton height={300} />
+      ) : (
+        // старые посты видны, пока грузятся новые, — просто делаем их бледнее
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, opacity: isFetching ? 0.5 : 1 }}>
+          {posts.map((post) => (
+            <Card key={post.id} postData={post} variant="search" />
+          ))}
+          {!isFetching && posts.length === 0 && <Typography>Ничего не найдено</Typography>}
+        </Box>
+      )}
+
+      {pageCount > 1 && (
+        <Pagination
+          count={pageCount}
+          page={page}
+          onChange={(_, value) => {
+            updateParams({ page: value === 1 ? '' : String(value) });
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+        />
+      )}
+    </Stack>
+  );
+};
+```
+
+Что здесь важно:
+
+1. **Фильтры в URL.** Перезагрузили страницу или отправили ссылку — фильтры и страница на месте. Кнопка «Назад» браузера тоже работает.
+2. **`changeFilter` сбрасывает `page`.** Поменяли поиск — снова первая страница.
+3. **`isLoading` vs `isFetching`.** `isLoading` — только самая первая загрузка (показываем скелетон). `isFetching` — любой запрос, в том числе при смене страницы. Пока он идёт, в `data` лежат **старые** посты — показываем их бледными, а не пустой экран.
+4. **Кэш.** Вернулись на страницу 1 после страницы 2 — RTK Query отдаст её из кэша без запроса.
+5. **Имена параметров.** В URL сайта — короткие `group`, `page`; в запросе к серверу — `authorCourseGroup`, `offset`. Это разные вещи: адрес нашего сайта мы придумываем сами.
+
+---
+
+## 7.9. Проверяем
+
+1. Открываем `/posts`. В **Network** — запрос `posts/?limit=10&offset=0&ordering=-date`, внизу пагинация на 142 страницы.
+2. Печатаем в поиск «react» — запрос уходит **один**, через полсекунды после последней буквы. «Найдено: 17», страниц — 2.
+3. Выбираем группу — в запросе появился `author__course_group=...`, адрес сайта стал `/posts?search=react&group=1`.
+4. Переключаем сортировку — порядок постов меняется, в запросе `ordering=...`.
+5. Жмём страницу 3 — в запросе `offset=20`. Возвращаемся на 1 — запроса нет, сработал кэш.
+6. Перезагружаем страницу (F5) — фильтры и номер страницы остались.
+7. Тот же запрос повторяем в Swagger и Postman — ответы совпадают.
+
+---
+
+## 7.10. Практика: активация аккаунта
+
+После регистрации (`POST /auth/users/`) аккаунт **не активен**: войти нельзя. Сервер отправляет на почту ссылку вида:
+
+```none
+http://studapi.teachmeskills.by//activate/Ng/atj1td-0c06a11c61dc8b14966eb7abb176cb9e
+                                 └──┬───┘ └┬┘ └──────────────┬──────────────────┘
+                                  путь    uid               token
+```
+
+Сама по себе ссылка ничего не делает. Нам нужна страница по этому адресу, которая возьмёт `uid` и `token` из URL и отправит их на сервер — [POST /auth/users/activation/](https://studapi.teachmeskills.by/api/schema/swagger-ui/#/auth/auth_users_activation_create).
+
+| Ответ | Что значит                                   | Что показываем                         |
+| ----- | -------------------------------------------- | -------------------------------------- |
+| `204` | аккаунт активирован                          | «Аккаунт активирован!»                 |
+| `400` | неверный `uid` или `token`                   | «Ссылка недействительна»               |
+| `403` | ссылка уже использована, аккаунт активен     | «Аккаунт уже активирован»              |
+| `5xx`, сеть | сервер недоступен                      | «Попробуйте позже»                     |
+
+План:
+
+1. Получить хук запроса из Swagger через генератор.
+2. Добавить роут `/activate/:uid/:token`.
+3. На странице в `useEffect` отправить запрос и показать результат.
+
+### Хук запроса из Swagger
+
+Отдельный slice или thunk не нужен: запрос к серверу — работа RTK Query (глава 6). Адрес есть в Swagger, значит хук сгенерируем. Добавляем его в фильтр генератора:
+
+`openapi-config.ts`
+
+```ts
+// берём только нужное: посты, группы, логин и активацию
+filterEndpoints: [/^blog/, /^authJwt/, /^authUsersActivation/],
+```
+
+*Терминал*
+
+```bash
+npm run api:generate
+```
+
+В `blogApi.generated.ts` появился эндпоинт и хук:
+
+`src/store/api/blogApi.generated.ts`
+
+```ts
+authUsersActivationCreate: build.mutation<
+  AuthUsersActivationCreateApiResponse,
+  AuthUsersActivationCreateApiArg
+>({
+  query: (queryArg) => ({
+    url: `/auth/users/activation/`,
+    method: "POST",
+    body: queryArg.activationRequest,
+  }),
+  invalidatesTags: ["auth"],
+}),
+
+// ...
+export type AuthUsersActivationCreateApiArg = {
+  activationRequest: ActivationRequest; // { uid: string; token: string }
+};
+// ...
+export const { /* ... */ useAuthUsersActivationCreateMutation } = injectedRtkApi;
+```
+
+Это `POST`, поэтому генератор сделал **mutation**: хук не запускается сам, а возвращает функцию `activate`, которую мы вызываем, когда нужно.
+
+### Роут
+
+`src/paths.ts`
+
+```ts
+export const PATHS = {
+  // ...
+  activate: (uid: string, token: string) => `/activate/${uid}/${token}`,
+};
+```
+
+`src/App.tsx`
+
+```tsx
+import { ActivatePage } from './pages/ActivatePage/ActivatePage';
+
+// внутри <Route element={<Layout />}>, НЕ внутри ProtectedRoute:
+// по ссылке из письма приходит ещё не залогиненный пользователь
+<Route path={PATHS.activate(':uid', ':token')} element={<ActivatePage />} />
+```
+
+В письме адрес с **двойным слешем**: `//activate/...`. Роутер такой путь не узнает и покажет 404. Убираем лишние слеши до запуска приложения:
+
+`src/main.tsx`
+
+```tsx
+// В письме ссылка с двойным слешем: //activate/uid/token — роутер такой адрес не узнаёт.
+// Убираем лишние слеши в начале до старта приложения.
+if (window.location.pathname.startsWith('//')) {
+  const { pathname, search, hash } = window.location;
+  window.history.replaceState(null, '', pathname.replace(/^\/+/, '/') + search + hash);
+}
+
+createRoot(document.getElementById('root')!).render(
+  // ...
+);
+```
+
+### Страница
+
+`src/pages/ActivatePage/ActivatePage.tsx`
+
+```tsx
+import { useEffect, useRef } from 'react';
+import { Link, useParams } from 'react-router';
+import { Alert, Box, Button, CircularProgress, Typography } from '@mui/material';
+import { useAuthUsersActivationCreateMutation } from '../../store/api/blogApi.generated';
+
+// текст ошибки по коду ответа сервера
+const getErrorMessage = (error: unknown) => {
+  const status = (error as { status?: number | string } | undefined)?.status;
+
+  if (status === 403) return 'Аккаунт уже активирован. Можно войти.';
+  if (status === 400) return 'Ссылка активации недействительна или повреждена.';
+  if (status === 'FETCH_ERROR') return 'Нет соединения с сервером. Попробуйте позже.';
+  return 'Не удалось активировать аккаунт. Попробуйте позже.';
+};
+
+// /activate/:uid/:token — сюда ведёт ссылка из письма после регистрации
+export const ActivatePage = () => {
+  const { uid, token } = useParams();
+
+  // POST /auth/users/activation/  { uid, token }
+  const [activate, { isUninitialized, isLoading, isSuccess, isError, error }] =
+    useAuthUsersActivationCreateMutation();
+
+  // StrictMode в разработке запускает useEffect дважды.
+  // Второй запрос с тем же токеном сервер отклонит (403), поэтому шлём только один раз.
+  const isSent = useRef(false);
+
+  // при загрузке страницы отправляем uid и token из адреса на бэкенд
+  useEffect(() => {
+    if (!uid || !token || isSent.current) return;
+    isSent.current = true;
+    activate({ activationRequest: { uid, token } });
+  }, [activate, uid, token]);
+
+  if (!uid || !token) {
+    return <Alert severity="error">В ссылке нет данных для активации.</Alert>;
+  }
+
+  // 403 — ссылку уже открывали, аккаунт активен: это не страшная ошибка
+  const isAlreadyActive = isError && (error as { status?: number }).status === 403;
+
+  return (
+    <Box sx={{ display: 'grid', gap: 2, justifyItems: 'start', py: 2 }}>
+      <Typography variant="h4">Активация аккаунта</Typography>
+
+      {(isUninitialized || isLoading) && (
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+          <CircularProgress size={24} />
+          <Typography>Активируем аккаунт…</Typography>
+        </Box>
+      )}
+
+      {isSuccess && <Alert severity="success">Аккаунт активирован! Теперь можно войти.</Alert>}
+
+      {isError && (
+        <Alert severity={isAlreadyActive ? 'info' : 'error'}>{getErrorMessage(error)}</Alert>
+      )}
+
+      {(isSuccess || isError) && (
+        <Button component={Link} to="/" variant="contained">На главную</Button>
+      )}
+    </Box>
+  );
+};
+```
+
+Что здесь важно:
+
+1. **Флаги mutation** заменяют свой `status`: `isUninitialized` — запрос ещё не отправляли, `isLoading` — идёт, `isSuccess` — `204`, `isError` — любой другой код.
+2. **`error.status`** — код ответа сервера (`400`, `403`), а в `error.data` — тело ошибки, например `{ "token": ["Invalid token for given user."] }`. Если сервер вообще не ответил, `status` будет строкой `'FETCH_ERROR'`.
+3. **`useRef` от двойного запроса.** В режиме разработки `StrictMode` вызывает `useEffect` дважды (3.4). Query RTK Query сам склеивает одинаковые запросы, а mutation — нет: каждый вызов `activate` — новый `POST`. Второй запрос с тем же токеном сервер отклонит с `403`, и пользователь увидит «Уже активирован» вместо «Активирован!». `ref` переживает повторный запуск эффекта, поэтому запрос уходит один.
+4. **`403` показываем как `info`, а не `error`**: аккаунт активен, пользователю можно просто войти.
+
+Поток данных целиком:
+
+```none
+/activate/Ng/atj1td-...  →  useParams() → { uid, token }
+        ↓ useEffect
+activate({ activationRequest: { uid, token } })     isLoading  → спиннер
+        ↓
+POST /auth/users/activation/
+        ↓ 204 → isSuccess                           → «Аккаунт активирован!»
+        ↓ 403 → isError, error.status === 403       → «Уже активирован»
+        ↓ 400 → isError, error.status === 400       → «Ссылка недействительна»
+```
+
+### Проверяем
+
+1. Регистрируемся: в Swagger `POST /auth/users/` с `username`, `email`, `password`, `course_group`.
+2. Открываем письмо и меняем в ссылке домен на свой dev-сервер: `http://localhost:5173//activate/<uid>/<token>`.
+3. Видим спиннер, затем «Аккаунт активирован!». В **Network** — запрос `activation/` **один**, ответ `204`. В Redux DevTools — `api/executeMutation/pending` → `fulfilled`.
+4. Обновляем страницу (F5) — теперь `403` и «Аккаунт уже активирован».
+5. Портим токен в адресе — `400` и «Ссылка недействительна».
+6. Логинимся этим аккаунтом через `POST /auth/jwt/create/` — получаем токены.
+
+> На почту приходит адрес `studapi.teachmeskills.by`, а не наш сайт: это домен, настроенный на сервере. При разработке подставляем `localhost` руками. У Vite порт по умолчанию `5173`, а не `3000`.
+
+---
+
+## 7.11. Частые ошибки
+
+- **Фильтруем на фронтенде** через `posts.filter(...)` — ищем только среди 10 загруженных постов, а не среди всех 1418. Поиск и фильтр — параметрами запроса.
+- **Ждём, что `fetch` упадёт на `404`** — не упадёт. Проверяйте `response.ok`. Наш `request` и RTK Query ошибку дают сами.
+- **Не сбросили страницу после смены фильтра** — остались на странице 50, а постов по запросу 17: пустой экран.
+- **Перепутали `offset` и номер страницы**: `offset: page` вместо `offset: (page - 1) * LIMIT`.
+- **Запрос на каждую букву** — нет debounce. Сервер получает лишнюю нагрузку, ответы приходят вперемешку.
+- **В зависимостях `useEffect` объект `params`** — он новый на каждой отрисовке, запросы идут бесконечно. Кладите в зависимости примитивы.
+- **Нет отмены запроса** — при быстром вводе на экране остаётся ответ на старый поиск. Используйте `AbortController` (или RTK Query — он делает это сам).
+- **`Content-Type: multipart/form-data` руками** для `FormData` — пропадает `boundary`, сервер не видит файл. Не указывайте его: браузер поставит сам.
+- **Кириллица в адресе без кодирования** — собирая строку руками, оборачивайте значения в `encodeURIComponent` или используйте `params` / `buildQs`.
+- **`ordering` с опечаткой** — сервер молча игнорирует неизвестное поле, ошибки не будет, просто порядок не тот.
+- **Сгенерированному хуку передали `author__course_group`** — у него имя `authorCourseGroup`. Имена параметров хука смотрите в `blogApi.generated.ts`.
+- **Токен в Swagger со словом `Bearer`** — в окно **Authorize** вставляем только сам токен, `Bearer` Swagger добавит сам.
+- **Запрос активации ушёл дважды** — `StrictMode` вызывает `useEffect` два раза, а mutation, в отличие от query, запросы не склеивает. Второй `POST` получает `403`. Защищаемся `useRef` (7.10).
+- **Ждём, что mutation запустится сама** — хук `useXxxMutation` только возвращает функцию, её надо вызвать в `useEffect` или обработчике.
+- **Страница активации внутри `ProtectedRoute`** — по ссылке из письма приходит незалогиненный пользователь, и его не пустит.
+
+---
+
+# Глава 8. Авторизация: OAuth 2 и JWT
+
+## 8.1. Аутентификация и авторизация
+
+Три слова, которые часто путают:
+
+| Термин              | Вопрос                    | Пример в блоге                                   |
+| ------------------- | ------------------------- | ------------------------------------------------ |
+| **Идентификация**   | Кто ты? (назовись)        | вводим email                                     |
+| **Аутентификация**  | Докажи, что это ты        | вводим пароль, сервер его проверяет              |
+| **Авторизация**     | Что тебе можно?           | удалять можно только свои посты                  |
+
+Аналогия с офисом: на проходной называем фамилию (идентификация), показываем паспорт (аутентификация), получаем пропуск, который открывает только свой этаж (авторизация).
+
+На практике «авторизацией» часто называют всё сразу, включая форму входа. В этой главе тоже: «авторизованный пользователь» — тот, кто вошёл.
+
+Сервер сообщает о проблемах двумя кодами (7.2):
+
+| Код   | Что значит                                         | Что делаем на фронтенде                     |
+| ----- | -------------------------------------------------- | ------------------------------------------- |
+| `401` | «Не знаю, кто ты»: нет токена, он испорчен или истёк | обновляем токен или отправляем на логин   |
+| `403` | «Знаю, кто ты, но нельзя»: прав не хватает          | показываем «Нет доступа», на логин не шлём |
+
+> Название `401 Unauthorized` историческое и сбивает с толку: по смыслу это «не аутентифицирован». А «не авторизован» — это как раз `403 Forbidden`.
+
+---
+
+## 8.2. Виды авторизации
+
+HTTP не помнит предыдущих запросов: каждый запрос для сервера — от незнакомца. Поэтому в **каждом** запросе нужно как-то доказать, кто мы. Способы:
+
+| Способ                  | Что уходит в каждом запросе                   | Где встречается                                   |
+| ----------------------- | --------------------------------------------- | ------------------------------------------------- |
+| **Basic Auth**          | логин и пароль: `Authorization: Basic YWRtaW46MTIz` | внутренние админки, простые API             |
+| **Сессия + cookie**     | cookie `sessionid=abc123`, браузер шлёт сам   | классические сайты (Django, PHP, Rails)           |
+| **Токен (Bearer)**      | `Authorization: Bearer <токен>`               | SPA и мобильные приложения — **наш сервер**       |
+| **API-ключ**            | `X-API-Key: sk_live_...`                      | сервер ↔ сервер: платежи, карты, погода           |
+| **OAuth 2 / OpenID Connect** | токен, выданный другим сервисом          | «Войти через Google / GitHub»                     |
+
+### Basic Auth
+
+Логин и пароль склеиваются через двоеточие и кодируются в base64:
+
+```ts
+btoa('admin:123'); // 'YWRtaW46MTIz'
+// Authorization: Basic YWRtaW46MTIz
+```
+
+base64 — это **не шифрование**, `atob('YWRtaW46MTIz')` вернёт пароль обратно. Пароль летит в каждом запросе, «выйти» нельзя. Работает только поверх HTTPS и только для простых случаев.
+
+### Сессия и cookie
+
+```none
+1. POST /login { email, password }
+2. Сервер создаёт сессию у себя в базе:  abc123 → { userId: 42 }
+3. Ответ: Set-Cookie: sessionid=abc123; HttpOnly; Secure
+4. Дальше браузер сам добавляет Cookie: sessionid=abc123 к каждому запросу на этот домен
+5. Сервер ищет abc123 в базе → это пользователь 42
+```
+
+Сервер **хранит состояние** (stateful): знает все активные сессии. Плюс — выйти можно мгновенно: удалили сессию из базы, и всё. Минус — на каждый запрос поход в базу, а cookie неудобны, если фронтенд и API на разных доменах или есть мобильное приложение.
+
+### Токены
+
+```none
+1. POST /auth/jwt/create/ { email, password }
+2. Сервер ничего не запоминает, а выдаёт подписанный токен: { access, refresh }
+3. Фронтенд сохраняет токен сам
+4. Каждый запрос: Authorization: Bearer <access>
+5. Сервер проверяет подпись токена и читает из него userId — без базы
+```
+
+Сервер **не хранит состояние** (stateless): вся информация внутри токена. Подходит для SPA, мобильных приложений и нескольких серверов сразу. Минус — выданный токен нельзя «отозвать» до истечения срока. Поэтому `access`-токен живёт недолго (8.4).
+
+> `Bearer` переводится как «предъявитель»: кто предъявил токен, тот и пользователь. Украли токен — украли доступ. Поэтому токены, как и пароли, никому не показываем и не пишем в `console.log` на проде.
+
+### Сравнение
+
+|                         | Сессия + cookie                      | JWT-токен                                     |
+| ----------------------- | ------------------------------------ | --------------------------------------------- |
+| Где состояние           | на сервере (база сессий)             | в самом токене                                |
+| Кто отправляет          | браузер сам                          | мы руками, в заголовке                        |
+| Выход                   | удалили сессию — мгновенно           | ждём, пока истечёт `access`                   |
+| Разные домены, мобилки  | неудобно                             | без проблем                                   |
+| Главная угроза          | CSRF                                 | XSS (кража токена из `localStorage`)          |
+
+Ни один способ не лучше «вообще». Наш сервер выбрал JWT — с ним и работаем.
+
+---
+
+## 8.3. JWT изнутри
+
+**JWT** (JSON Web Token, читается «джот») — строка из трёх частей через точку:
+
+```none
+eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0b2tlbl90eXBlIjoiYWNjZXNzIiwiZXhwIjoxNzk1Njk5MjAwLCJpYXQiOjE3OTU2OTg5MDAsImp0aSI6IjVmMWM5YTdlMmIiLCJ1c2VyX2lkIjo0Mn0.yE1O-wbTjYRaDIIffgQHJ2PP_xd6169qj-Ww73CxOm4
+```
+
+Если сократить:
+
+```none
+eyJhbGciOiJI...  .  eyJ0b2tlbl90...  .  yE1O-wbTjYRa...
+└─────┬──────┘      └──────┬─────┘      └──────┬─────┘
+   header              payload            signature
+```
+
+| Часть         | Что внутри                                       | Пример после декодирования                        |
+| ------------- | ------------------------------------------------ | ------------------------------------------------- |
+| **header**    | алгоритм подписи и тип                           | `{ "alg": "HS256", "typ": "JWT" }`                |
+| **payload**   | данные — «утверждения» (claims)                  | `{ "user_id": 42, "exp": 1795699200, ... }`       |
+| **signature** | подпись header + payload секретным ключом сервера | набор байт, прочитать нельзя                     |
+
+### Payload
+
+Payload нашего сервера:
+
+```json
+{
+  "token_type": "access",
+  "exp": 1795699200,
+  "iat": 1795698900,
+  "jti": "5f1c9a7e2b",
+  "user_id": 42
+}
+```
+
+| Поле         | Что значит                                                       |
+| ------------ | ---------------------------------------------------------------- |
+| `exp`        | expiration — когда истекает (секунды с 1 января 1970, не миллисекунды!) |
+| `iat`        | issued at — когда выдан                                          |
+| `jti`        | JWT id — уникальный номер токена                                 |
+| `user_id`    | кто владелец (в стандарте для этого есть поле `sub`)             |
+| `token_type` | `access` или `refresh` — так сервер не примет refresh вместо access |
+
+Стандартные поля названы тремя буквами, чтобы токен был короче. Кроме `exp`, `iat` и `jti` бывают `sub` (кто), `iss` (кто выдал), `aud` (для какого сервиса).
+
+Проверьте сами: залогиньтесь в Swagger, скопируйте `access` и вставьте на [jwt.io](https://jwt.io) — увидите header и payload. Или прямо в консоли браузера:
+
+```js
+const token = localStorage.getItem('access');
+JSON.parse(atob(token.split('.')[1])); // { token_type: 'access', exp: ..., user_id: ... }
+new Date(1795699200 * 1000);            // exp → дата: умножаем на 1000
+```
+
+### Подпись
+
+```none
+signature = HMAC_SHA256( base64url(header) + "." + base64url(payload),  СЕКРЕТ_СЕРВЕРА )
+```
+
+Секрет знает только сервер. Когда приходит токен, сервер заново считает подпись и сравнивает:
+
+```none
+Пользователь поменял в payload user_id: 42 → 1 (хочет стать админом)
+        ↓
+Сервер считает подпись от нового payload → она другая
+        ↓
+Подпись не совпала → 401
+```
+
+Главное про JWT:
+
+1. **Payload не зашифрован**, его прочитает кто угодно. Никаких паролей и личных данных внутри.
+2. **Подделать нельзя**: без секрета сервера правильную подпись не посчитать.
+3. **Фронтенд подпись не проверяет** — секрета у нас нет и быть не должно. Мы только читаем payload, например чтобы узнать `exp`.
+4. **Base64url** — это base64, где `+` → `-`, `/` → `_` и без `=` на конце, чтобы токен можно было класть в URL.
+
+> `HS256` — один общий секрет: и подписывает, и проверяет один сервер. `RS256` — пара ключей: подписывают закрытым, проверяют открытым. Так делают Google и другие OAuth-провайдеры: открытый ключ публикуют, и любой сервис может проверить их токен.
+
+---
+
+## 8.4. Access и refresh
+
+Если токен украли, злоумышленник пользуется им, пока тот не истечёт. Значит, токен должен жить недолго. Но если он живёт 5 минут, пользователь будет вводить пароль каждые 5 минут. Решение — **два токена**:
+
+|                  | `access`                                 | `refresh`                                         |
+| ---------------- | ---------------------------------------- | ------------------------------------------------- |
+| Зачем            | доступ к API                             | получить новый `access`                           |
+| Живёт            | минуты                                   | дни                                               |
+| Куда отправляем  | в **каждый** запрос, заголовок `Authorization` | **только** на `/auth/jwt/refresh/`          |
+| Если украли      | вред ограничен минутами                  | опасно, но его видно реже — шансов украсть меньше |
+
+Точное время жизни смотрите в `exp` своих токенов: `exp - iat` — сколько секунд живёт токен.
+
+Эндпоинты нашего сервера ([Swagger, раздел auth](https://studapi.teachmeskills.by/api/schema/swagger-ui/#/auth)):
+
+| Запрос                    | Тело                    | Ответ                       |
+| ------------------------- | ----------------------- | --------------------------- |
+| `POST /auth/jwt/create/`  | `{ email, password }`   | `200 { access, refresh }`, `401` — неверные данные |
+| `POST /auth/jwt/refresh/` | `{ refresh }`           | `200 { access }`, `401` — refresh истёк            |
+| `POST /auth/jwt/verify/`  | `{ token }`             | `200 {}` — токен живой, `401` — нет                |
+
+Полный цикл:
+
+```none
+Логин
+  POST /auth/jwt/create/ { email, password }   →  { access, refresh }  → сохраняем оба
+
+Обычная работа
+  GET /blog/posts/   Authorization: Bearer <access>   → 200
+
+Прошло время, access истёк
+  POST /blog/posts/  Authorization: Bearer <старый access>   → 401
+        ↓
+  POST /auth/jwt/refresh/ { refresh }   → { access }  → сохраняем новый access
+        ↓
+  повторяем POST /blog/posts/ с новым access   → 201       (пользователь ничего не заметил)
+
+Прошли дни, refresh тоже истёк
+  POST /auth/jwt/refresh/   → 401   → удаляем токены, отправляем на логин
+```
+
+> Выход из аккаунта на фронтенде — это просто удаление токенов. Сами токены на сервере остаются действительными до `exp`. Поэтому `access` и делают коротким.
+
+---
+
+## 8.5. Где хранить токены
+
+| Где                          | Плюсы                                | Минусы                                                     |
+| ---------------------------- | ------------------------------------ | ---------------------------------------------------------- |
+| `localStorage`               | просто, переживает перезагрузку и закрытие вкладки | читает любой JS на странице — при XSS токен украдут |
+| `sessionStorage`             | то же, но живёт до закрытия вкладки  | те же риски XSS, в новой вкладке надо логиниться заново    |
+| Память (переменная, Redux)   | украсть сложнее                      | пропадает при F5                                           |
+| Cookie `HttpOnly`            | JS не может прочитать вообще         | ставит только сервер; нужна защита от CSRF (`SameSite`)    |
+
+**XSS** (cross-site scripting) — на страницу попал чужой скрипт: через комментарий без экранирования, заражённую npm-библиотеку, `dangerouslySetInnerHTML`. Этот скрипт делает `localStorage.getItem('access')` и отправляет токен себе.
+
+**CSRF** (cross-site request forgery) — чужой сайт отправляет запрос на наш API, а браузер сам прикладывает наши cookie. С токеном в заголовке этой проблемы нет: чужой сайт не знает токена.
+
+Наш сервер отдаёт токены в теле ответа, поэтому храним их в `localStorage` — для учебного проекта это нормально. В боевых проектах часто делают так: `access` в памяти, `refresh` в `HttpOnly`-cookie, которую ставит сервер.
+
+> React сам экранирует всё, что выводится через `{}`: `<p>{post.text}</p>` скрипт не выполнит. Дыру открывают `dangerouslySetInnerHTML` и вставка ссылок вида `href={userInput}` (там может быть `javascript:...`).
+
+---
+
+## 8.6. Практика: токены в проекте
+
+Сейчас в проекте вход — это флажок `isAuth` в `localStorage`, который переключается кнопкой в шапке. Сервер про него ничего не знает. Сделаем настоящий вход:
+
+1. Помощник, который читает payload и `exp` из токена.
+2. Одно место, где хранятся токены.
+3. `AuthContext` считает пользователя вошедшим, если есть живой `refresh`.
+4. `baseApi` подставляет `access` в запросы, а на `401` сам обновляет его и повторяет запрос.
+5. Страница логина и кнопка выхода.
+
+### Читаем токен
+
+`src/shared/jwt.ts`
+
+```ts
+// Что лежит в payload токена нашего сервера (simplejwt)
+export interface JwtPayload {
+  token_type: 'access' | 'refresh';
+  exp: number; // когда истекает, секунды с 1970 года
+  iat: number; // когда выдан
+  jti: string; // уникальный id токена
+  user_id: number;
+}
+
+// Читаем payload БЕЗ проверки подписи — проверять подпись умеет только сервер
+export const decodeJwt = (token: string): JwtPayload | null => {
+  try {
+    const payload = token.split('.')[1];
+    // base64url → base64: другие символы, без "=" в конце
+    const base64 = payload.replace(/-/g, '+').replace(/_/g, '/');
+    // atob даёт байты, TextDecoder собирает из них UTF-8 (на случай кириллицы)
+    const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    return null; // не JWT или испорчен
+  }
+};
+
+// Истёк ли токен. Запас в 10 секунд — пока запрос летит, токен может «умереть»
+export const isTokenExpired = (token: string, marginSec = 10) => {
+  const payload = decodeJwt(token);
+  if (!payload) return true;
+  return payload.exp * 1000 < Date.now() + marginSec * 1000;
+};
+```
+
+`atob` умеет только латиницу, поэтому для кириллицы в payload байты собираем через `TextDecoder`. Это то же самое, что `JSON.parse(atob(...))` из 8.3, только надёжнее.
+
+### Храним токены
+
+`src/shared/tokens.ts`
+
+```ts
+const ACCESS_KEY = 'access';
+const REFRESH_KEY = 'refresh';
+
+// Своё событие: «токены поменялись». На него подписан AuthProvider
+export const AUTH_CHANGE_EVENT = 'auth-change';
+
+const notify = () => window.dispatchEvent(new Event(AUTH_CHANGE_EVENT));
+
+// Единственное место, которое знает, где лежат токены
+export const tokens = {
+  getAccess: () => localStorage.getItem(ACCESS_KEY),
+  getRefresh: () => localStorage.getItem(REFRESH_KEY),
+
+  // после логина приходят оба токена, после refresh — только access
+  save: (access: string, refresh?: string) => {
+    localStorage.setItem(ACCESS_KEY, access);
+    if (refresh) localStorage.setItem(REFRESH_KEY, refresh);
+    notify();
+  },
+
+  clear: () => {
+    localStorage.removeItem(ACCESS_KEY);
+    localStorage.removeItem(REFRESH_KEY);
+    notify();
+  },
+};
+```
+
+Зачем своё событие `auth-change`? Токены будет менять не только React-компонент, но и `baseApi` (обновит `access` или удалит токены, когда `refresh` истечёт). `baseApi` — не компонент, хук `useAuth` там не вызвать. Он просто меняет `localStorage` и кричит «токены поменялись», а `AuthProvider` слушает.
+
+> Событие `storage` браузер присылает только **другим** вкладкам, в своей вкладке оно не срабатывает. Поэтому нужны оба: `auth-change` для своей вкладки, `storage` — для остальных.
+
+### AuthContext
+
+Заменяем флажок на проверку токенов. `toogleAuth` больше не нужен: войти можно только через форму.
+
+`src/context/AuthContext.tsx`
+
+```tsx
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { AUTH_CHANGE_EVENT, tokens } from '../shared/tokens';
+import { isTokenExpired } from '../shared/jwt';
+
+interface AuthContextType {
+  isAuth: boolean;
+  login: (access: string, refresh: string) => void;
+  logout: () => void;
+}
+
+const AuthContext = createContext<AuthContextType | null>(null);
+
+// Залогинен, если есть живой refresh: access по нему всегда можно обновить
+const checkAuth = () => {
+  const refresh = tokens.getRefresh();
+  return Boolean(refresh) && !isTokenExpired(refresh!);
+};
+
+interface AuthProviderProps {
+  children: ReactNode;
+}
+
+export const AuthProvider = ({ children }: AuthProviderProps) => {
+  const [isAuth, setIsAuth] = useState(checkAuth);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const sync = () => setIsAuth(checkAuth());
+
+    // токены поменялись в этой вкладке (логин, выход, refresh в baseApi)
+    window.addEventListener(AUTH_CHANGE_EVENT, sync, { signal: controller.signal });
+    // ...или в другой вкладке: событие storage приходит только в остальные вкладки
+    window.addEventListener('storage', sync, { signal: controller.signal });
+
+    return () => controller.abort();
+  }, []);
+
+  const login = (access: string, refresh: string) => tokens.save(access, refresh);
+  const logout = () => tokens.clear();
+
+  return (
+    <AuthContext.Provider value={{ isAuth, login, logout }}>
+      {children}
+    </AuthContext.Provider>
+  );
+};
+
+export const useAuth = (): AuthContextType => {
+  const context = useContext(AuthContext);
+
+  if (!context) {
+    throw new Error('useAuth должен использоваться внутри AuthProvider');
+  }
+
+  return context;
+};
+```
+
+Почему смотрим на `refresh`, а не на `access`? `access` истекает через минуты, но это не значит, что пользователь вышел: `baseApi` обновит его при следующем запросе. А вот если истёк `refresh` — войти можно только заново.
+
+### Автообновление токена в baseApi
+
+В 6.4 мы передавали в `createApi` готовый `fetchBaseQuery`. Теперь обернём его: своя функция `baseQuery` вызывает обычный запрос и смотрит на ответ.
+
+`src/store/api/baseApi.ts`
+
+```ts
+import {
+  createApi,
+  fetchBaseQuery,
+  type BaseQueryFn,
+  type FetchArgs,
+  type FetchBaseQueryError,
+} from '@reduxjs/toolkit/query/react';
+import { tokens } from '../../shared/tokens';
+
+const rawBaseQuery = fetchBaseQuery({
+  baseUrl: 'https://studapi.teachmeskills.by',
+  // перед каждым запросом: если есть токен, добавляем заголовок
+  prepareHeaders: (headers) => {
+    const access = tokens.getAccess();
+    if (access) {
+      headers.set('Authorization', `Bearer ${access}`);
+    }
+    return headers;
+  },
+});
+
+// Один общий запрос обновления на все упавшие запросы
+let refreshPromise: Promise<boolean> | null = null;
+
+const refreshAccessToken = async (
+  api: Parameters<BaseQueryFn>[1],
+  extraOptions: object,
+): Promise<boolean> => {
+  const refresh = tokens.getRefresh();
+  if (!refresh) {
+    tokens.clear();
+    return false;
+  }
+
+  // POST /auth/jwt/refresh/  { refresh } → { access }
+  const result = await rawBaseQuery(
+    { url: '/auth/jwt/refresh/', method: 'POST', body: { refresh } },
+    api,
+    extraOptions,
+  );
+
+  const data = result.data as { access: string } | undefined;
+  if (data?.access) {
+    tokens.save(data.access);
+    return true;
+  }
+
+  // refresh тоже истёк или отозван — выходим из аккаунта
+  tokens.clear();
+  return false;
+};
+
+const baseQueryWithReauth: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError> = async (
+  args,
+  api,
+  extraOptions,
+) => {
+  let result = await rawBaseQuery(args, api, extraOptions);
+
+  const url = typeof args === 'string' ? args : args.url;
+  // 401 на логине — это неверный пароль, а не истёкший токен
+  const isAuthRequest = url.startsWith('/auth/jwt/');
+
+  if (result.error?.status === 401 && !isAuthRequest) {
+    // если обновление уже идёт — ждём его, а не запускаем второе
+    refreshPromise ??= refreshAccessToken(api, extraOptions).finally(() => {
+      refreshPromise = null;
+    });
+
+    await refreshPromise;
+    // Повторяем исходный запрос ОДИН раз:
+    // - refresh удался — уйдёт уже с новым access;
+    // - не удался — токены удалены, запрос уйдёт как от гостя:
+    //   публичный (посты, регистрация) пройдёт, закрытый снова получит 401
+    result = await rawBaseQuery(args, api, extraOptions);
+  }
+
+  return result;
+};
+
+export const baseApi = createApi({
+  reducerPath: 'api',
+  baseQuery: baseQueryWithReauth,
+  // «ярлыки» для кэша: по ним RTK Query понимает, что пора перезапросить
+  tagTypes: ['blog'],
+  endpoints: () => ({}),
+});
+```
+
+Что здесь важно:
+
+1. **`rawBaseQuery`** — обычный `fetchBaseQuery`, как раньше. `baseQueryWithReauth` вызывает его и решает, что делать с `401`.
+2. **На `/auth/jwt/...` не обновляем**: `401` от логина означает «неверный пароль», обновлять тут нечего.
+3. **Один refresh на всех.** Страница может отправить 3 запроса сразу, и все три получат `401`. Без `refreshPromise` ушло бы 3 запроса на `/auth/jwt/refresh/`. Первый упавший запрос создаёт промис, остальные ждут его же. `??=` — «присвоить, если сейчас `null`».
+4. **Повторяем исходный запрос один раз** с теми же `args`. Если refresh удался, `prepareHeaders` подставит уже новый `access`.
+5. **Не удался — `tokens.clear()`**: `AuthProvider` услышит событие, `isAuth` станет `false`, `ProtectedRoute` отправит на логин.
+6. **Почему повторяем и после неудачи?** Сервер отвечает `401` на **любой** запрос с испорченным или истёкшим токеном в заголовке, даже на публичный: список постов, регистрацию. После `tokens.clear()` повтор уйдёт без заголовка, как от гостя, и публичный запрос пройдёт. Закрытый снова получит `401`, и на этом всё: третьей попытки нет.
+
+Сгенерированные хуки (`blogApi.generated.ts`) ничего не знают про обновление токенов и ничего менять в них не нужно: все запросы идут через `baseQuery`.
+
+### Страница логина
+
+Версия из 6.10, но токены сохраняет `login` из контекста, а после входа возвращаем пользователя туда, куда он шёл. Внизу ссылка на регистрацию — её сделаем в 8.7. Файл называем `index.tsx`, как у `ActivatePage`: тогда импорт короче — `./pages/LoginPage`.
+
+`src/pages/LoginPage/index.tsx`
+
+```tsx
+import { useState, type FormEvent } from 'react';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router';
+import { Alert, Box, Button, TextField, Typography } from '@mui/material';
+import { useAuthJwtCreateCreateMutation } from '../../store/api/blogApi.generated';
+import { useAuth } from '../../context/AuthContext';
+import { PATHS } from '../../paths';
+
+export const LoginPage = () => {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { isAuth, login } = useAuth();
+
+  // куда вернуть после входа: ProtectedRoute кладёт адрес в state
+  const from = (location.state as { from?: string } | null)?.from ?? '/';
+
+  const [createToken, { isLoading, isError }] = useAuthJwtCreateCreateMutation();
+
+  // уже вошли — на странице логина делать нечего
+  if (isAuth) return <Navigate to={from} replace />;
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    try {
+      // POST /auth/jwt/create/ → { access, refresh }
+      const { access, refresh } = await createToken({
+        tokenObtainPairRequest: { email, password },
+      }).unwrap();
+
+      login(access, refresh);
+      navigate(from, { replace: true });
+    } catch {
+      // ошибку покажет isError
+    }
+  };
+
+  return (
+    <Box component="form" onSubmit={handleSubmit} sx={{ display: 'grid', gap: 2, maxWidth: 360, py: 2, mx: 'auto' }}>
+      <Typography variant="h4">Вход</Typography>
+      <TextField label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+      <TextField
+        label="Пароль"
+        type="password"
+        value={password}
+        onChange={(e) => setPassword(e.target.value)}
+      />
+      {isError && <Alert severity="error">Неверный email или пароль</Alert>}
+      <Button type="submit" variant="contained" disabled={isLoading}>
+        Войти
+      </Button>
+      <Typography variant="body2">
+        Нет аккаунта? <Link to={PATHS.register()}>Зарегистрироваться</Link>
+      </Typography>
+    </Box>
+  );
+};
+```
+
+`src/paths.ts`
+
+```ts
+export const PATHS = {
+  // ...
+  login: () => '/login',
+};
+```
+
+`src/App.tsx`
+
+```tsx
+import { LoginPage } from './pages/LoginPage';
+
+// внутри <Route element={<Layout />}>, НЕ внутри ProtectedRoute
+<Route path={PATHS.login()} element={<LoginPage />} />
+```
+
+### ProtectedRoute: на логин, а не на 404
+
+`src/components/ProtectedRoute/ProtectedRoute.tsx`
+
+```tsx
+import { Navigate, Outlet, useLocation } from 'react-router';
+import { PATHS } from '../../paths';
+
+interface ProtectedRouteProps {
+  isAllowed: boolean; // Флаг авторизации
+  redirectPath?: string; // куда отправить, если нельзя
+}
+
+export const ProtectedRoute = ({ isAllowed, redirectPath = PATHS.login() }: ProtectedRouteProps) => {
+  const location = useLocation();
+
+  if (!isAllowed) {
+    // запоминаем, куда шёл пользователь, — LoginPage вернёт его туда
+    return <Navigate to={redirectPath} replace state={{ from: location.pathname }} />;
+  }
+
+  return <Outlet />;
+};
+```
+
+`state` — данные, которые передаются вместе с переходом, но не видны в адресе. `LoginPage` достаёт оттуда `from` через `useLocation()`. `replace` — заменяем запись в истории, чтобы кнопка «Назад» не возвращала на закрытую страницу и обратно на логин.
+
+### Кнопка входа и выхода
+
+`src/components/Header/IsAuthToggle.tsx`
+
+```tsx
+import { IconButton, Tooltip } from '@mui/material';
+import LoginIcon from '@mui/icons-material/Login';
+import LogoutIcon from '@mui/icons-material/Logout';
+import { Link } from 'react-router';
+import { useAuth } from '../../context/AuthContext';
+import { useAppDispatch } from '../../store/hooks';
+import { baseApi } from '../../store/api/baseApi';
+import { PATHS } from '../../paths';
+
+export const IsAuthToggle = () => {
+  const { isAuth, logout } = useAuth();
+  const dispatch = useAppDispatch();
+
+  if (!isAuth) {
+    return (
+      <Tooltip title="Войти">
+        <IconButton color="inherit" component={Link} to={PATHS.login()}>
+          <LoginIcon />
+        </IconButton>
+      </Tooltip>
+    );
+  }
+
+  const handleLogout = () => {
+    logout();
+    // чистим кэш RTK Query: в нём данные, загруженные от имени прошлого пользователя
+    dispatch(baseApi.util.resetApiState());
+  };
+
+  return (
+    <Tooltip title="Выйти">
+      <IconButton color="inherit" onClick={handleLogout}>
+        <LogoutIcon />
+      </IconButton>
+    </Tooltip>
+  );
+};
+```
+
+`resetApiState()` — очистить весь кэш RTK Query. Без этого после выхода и входа другим пользователем на экране на секунду будут данные прошлого.
+
+Поток целиком:
+
+```none
+LoginPage: createToken({ email, password })  →  POST /auth/jwt/create/
+        ↓ { access, refresh }
+login(access, refresh) → tokens.save → событие auth-change → isAuth = true
+        ↓
+useBlogPostsListQuery → baseQueryWithReauth → prepareHeaders: Bearer <access>
+        ↓ 401 (access истёк)
+refreshAccessToken → POST /auth/jwt/refresh/ → tokens.save(новый access) → повтор запроса
+        ↓ 401 (refresh истёк)
+tokens.clear() → auth-change → isAuth = false → ProtectedRoute → /login
+```
+
+---
+
+## 8.7. Практика: регистрация
+
+Регистрацию мы уже делали руками в Swagger (7.10). Теперь — страница в приложении. Путь пользователя целиком:
+
+```none
+/register  → POST /auth/users/ { username, email, password, course_group }  → 201
+        ↓ «Проверьте почту»
+письмо → /activate/:uid/:token → POST /auth/users/activation/   → 204   (7.10)
+        ↓
+/login     → POST /auth/jwt/create/ { email, password }        → { access, refresh }   (8.6)
+```
+
+После регистрации пользователь **не залогинен**: аккаунт не активен, `POST /auth/jwt/create/` ответит `401`, пока не открыта ссылка из письма. Поэтому токены здесь не сохраняем, а показываем «Проверьте почту».
+
+| Поле           | Обязательное | Правила сервера                                          |
+| -------------- | ------------ | -------------------------------------------------------- |
+| `username`     | да           | до 150 символов: латиница, цифры и `@ . + - _`, без пробелов |
+| `email`        | да           | правильный email, ещё не занятый                         |
+| `password`     | да           | не короче 8 символов, не только цифры, не слишком простой |
+| `course_group` | нет          | `id` группы из `GET /blog/groups/` или `null`            |
+
+### Хуки из Swagger
+
+Регистрация, повторное письмо, активация — всё это эндпоинты `/auth/users/...`. Чтобы не перечислять каждый, берём их в генератор одним шаблоном:
+
+`openapi-config.ts`
+
+```ts
+// берём только нужное: посты, группы, логин и всё про пользователей
+// (/^authUsers/ — регистрация, активация, повторное письмо, me, смена пароля…)
+filterEndpoints: [/^blog/, /^authJwt/, /^authUsers/],
+```
+
+*Терминал*
+
+```bash
+npm run api:generate
+```
+
+Появились `useAuthUsersCreateMutation` (регистрация) и `useAuthUsersResendActivationCreateMutation` (письмо ещё раз), а заодно `useAuthUsersMeRetrieveQuery`, `useAuthUsersSetPasswordCreateMutation` и другие — пригодятся для профиля. Шаблон `/^authUsersActivation/` из 7.10 больше не нужен: `/^authUsers/` его уже покрывает.
+
+> Хук для групп `useBlogGroupsListQuery` уже есть: его даёт `/^blog/`. Групп 20, а по умолчанию сервер отдаёт по 10, поэтому просим `limit: 100`.
+
+### Ошибки валидации
+
+На неверные данные сервер отвечает `400` и пишет ошибки **по полям**:
+
+```json
+{
+  "username": ["Enter a valid username. This value may contain only letters, numbers, and @/./+/-/_ characters."],
+  "email": ["user with this email already exists."],
+  "password": ["This password is too short. It must contain at least 8 characters."]
+}
+```
+
+Ключ — имя поля, значение — **массив** строк: у одного поля может быть несколько ошибок. Ошибки, которые не относятся к одному полю, приходят в `non_field_errors`. Показываем каждую под своим полем через `error` и `helperText` у `TextField`.
+
+### Formik
+
+В форме пять полей, и у каждого — значение, ошибка и флаг «пользователь уже трогал поле». На `useState` это пятнадцать состояний или самописный объект с общим `handleChange`. **Formik** — библиотека, которая хранит всё это за нас и запускает проверки.
+
+*Терминал*
+
+```bash
+npm install formik
+```
+
+Главное, что возвращает `useFormik`:
+
+| Что                                  | Зачем                                                                    |
+| ------------------------------------ | ------------------------------------------------------------------------ |
+| `formik.values`                      | значения полей: `{ username: '', email: '', ... }`                       |
+| `formik.errors`                      | ошибки, **строка** на поле: `{ email: 'Введите email' }`                 |
+| `formik.touched`                     | поля, которые пользователь уже трогал: ушёл с поля или нажал «Отправить» |
+| `formik.status`                      | любое своё значение — положим туда общую ошибку формы                    |
+| `formik.isSubmitting`                | `true`, пока выполняется `async onSubmit`                                |
+| `formik.handleChange` / `handleBlur` | обработчики для полей, находят поле по атрибуту `name`                   |
+| `formik.getFieldProps('email')`      | `{ name, value, onChange, onBlur }` для поля одной строкой               |
+| `formik.handleSubmit`                | для `onSubmit` формы: сам делает `preventDefault` и запускает проверки   |
+
+Что происходит при отправке:
+
+```none
+«Зарегистрироваться» → formik.handleSubmit
+        ↓ все поля помечаются touched
+validate(values) → есть ошибки? → показываем под полями, onSubmit НЕ вызывается
+        ↓ ошибок нет
+onSubmit(values, helpers) → isSubmitting = true → POST /auth/users/
+        ↓ 400
+helpers.setErrors({ email: '...' }) → ошибки сервера под полями
+```
+
+### Страница
+
+`src/pages/RegisterPage/index.tsx`
+
+```tsx
+import { Link, Navigate } from 'react-router';
+import { useFormik, type FormikErrors } from 'formik';
+import { Alert, Box, Button, MenuItem, TextField, Typography } from '@mui/material';
+import {
+  useAuthUsersCreateMutation,
+  useAuthUsersResendActivationCreateMutation,
+  useBlogGroupsListQuery,
+} from '../../store/api/blogApi.generated';
+import { useAuth } from '../../context/AuthContext';
+import { PATHS } from '../../paths';
+
+interface RegisterFormValues {
+  username: string;
+  email: string;
+  password: string;
+  passwordRepeat: string;
+  courseGroup: string; // в селекте значение — строка, серверу отдадим число
+}
+
+// Ошибки валидации от сервера: { email: ['...'], password: ['...', '...'] }
+type ServerErrors = Partial<Record<string, string[]>>;
+
+const getServerErrors = (error: unknown): ServerErrors | null => {
+  const { status, data } = (error ?? {}) as { status?: number; data?: unknown };
+  return status === 400 && data && typeof data === 'object' ? (data as ServerErrors) : null;
+};
+
+// Проверки до отправки: всё, что можно проверить без сервера
+const validate = (values: RegisterFormValues) => {
+  const errors: FormikErrors<RegisterFormValues> = {};
+
+  if (!values.username) errors.username = 'Введите имя пользователя';
+  else if (!/^[\w.@+-]+$/.test(values.username)) errors.username = 'Только латиница, цифры и @ . + - _';
+
+  if (!values.email) errors.email = 'Введите email';
+
+  if (values.password.length < 8) errors.password = 'Не короче 8 символов';
+  else if (/^\d+$/.test(values.password)) errors.password = 'Пароль не может состоять только из цифр';
+
+  if (values.passwordRepeat !== values.password) errors.passwordRepeat = 'Пароли не совпадают';
+
+  return errors;
+};
+
+export const RegisterPage = () => {
+  const { isAuth } = useAuth();
+
+  // группы для выпадающего списка: их 20, берём все сразу
+  const { data: groups } = useBlogGroupsListQuery({ limit: 100 });
+
+  // POST /auth/users/ → 201 { id, username, email, course_group }
+  const [register, { isSuccess }] = useAuthUsersCreateMutation();
+  // POST /auth/users/resend_activation/ { email } — письмо ещё раз
+  const [resend, { isLoading: isResending, isSuccess: isResent }] =
+    useAuthUsersResendActivationCreateMutation();
+
+  const formik = useFormik<RegisterFormValues>({
+    initialValues: {
+      username: '',
+      email: '',
+      password: '',
+      passwordRepeat: '',
+      courseGroup: '',
+    },
+    validate,
+    // сюда попадаем, только если validate не нашёл ошибок
+    onSubmit: async (values, { setErrors, setStatus }) => {
+      setStatus(undefined);
+      try {
+        await register({
+          customUserCreateRequest: {
+            username: values.username,
+            email: values.email,
+            password: values.password,
+            course_group: values.courseGroup ? Number(values.courseGroup) : null,
+          },
+        }).unwrap();
+      } catch (error) {
+        const serverErrors = getServerErrors(error);
+
+        if (!serverErrors) {
+          // 500, нет сети и т. п. — не ошибка конкретного поля
+          setStatus('Не удалось зарегистрироваться. Попробуйте позже.');
+          return;
+        }
+
+        // массивы сервера → строки Formik, имена полей сервера → наши
+        setErrors({
+          username: serverErrors.username?.join(' '),
+          email: serverErrors.email?.join(' '),
+          password: serverErrors.password?.join(' '),
+          courseGroup: serverErrors.course_group?.join(' '),
+        });
+        // ошибка не по полю
+        setStatus(serverErrors.non_field_errors?.join(' '));
+      }
+    },
+  });
+
+  if (isAuth) return <Navigate to="/" replace />;
+
+  // Успех: аккаунт создан, но не активен — нужна ссылка из письма (7.10)
+  if (isSuccess) {
+    const { email } = formik.values;
+
+    return (
+      <Box sx={{ display: 'grid', gap: 2, maxWidth: 420, py: 2, mx: 'auto', justifyItems: 'start' }}>
+        <Typography variant="h4">Проверьте почту</Typography>
+        <Alert severity="success">
+          Мы отправили письмо на <b>{email}</b>. Перейдите по ссылке из письма, чтобы
+          активировать аккаунт, затем войдите.
+        </Alert>
+        <Button
+          onClick={() => resend({ sendEmailResetRequest: { email } })}
+          disabled={isResending || isResent}
+        >
+          {isResent ? 'Письмо отправлено ещё раз' : 'Письмо не пришло? Отправить ещё раз'}
+        </Button>
+        <Button component={Link} to={PATHS.login()} variant="contained">
+          Ко входу
+        </Button>
+      </Box>
+    );
+  }
+
+  // ошибку поля показываем, только когда пользователь его уже трогал
+  const errorText = (field: keyof RegisterFormValues) =>
+    formik.touched[field] ? formik.errors[field] : undefined;
+
+  return (
+    <Box
+      component="form"
+      onSubmit={formik.handleSubmit}
+      noValidate
+      sx={{ display: 'grid', gap: 2, maxWidth: 360, py: 2, mx: 'auto' }}
+    >
+      <Typography variant="h4">Регистрация</Typography>
+      <TextField
+        label="Имя пользователя"
+        {...formik.getFieldProps('username')}
+        required
+        error={Boolean(errorText('username'))}
+        helperText={errorText('username') ?? 'Латиница, цифры и @ . + - _'}
+      />
+      <TextField
+        label="Email"
+        type="email"
+        {...formik.getFieldProps('email')}
+        required
+        error={Boolean(errorText('email'))}
+        helperText={errorText('email')}
+      />
+      <TextField
+        label="Пароль"
+        type="password"
+        {...formik.getFieldProps('password')}
+        required
+        error={Boolean(errorText('password'))}
+        helperText={errorText('password') ?? 'Не короче 8 символов, не только цифры'}
+      />
+      <TextField
+        label="Повторите пароль"
+        type="password"
+        {...formik.getFieldProps('passwordRepeat')}
+        required
+        error={Boolean(errorText('passwordRepeat'))}
+        helperText={errorText('passwordRepeat') ?? ' '}
+      />
+      <TextField
+        select
+        label="Группа"
+        name="courseGroup"
+        value={formik.values.courseGroup}
+        onChange={formik.handleChange}
+        error={Boolean(errorText('courseGroup'))}
+        helperText={errorText('courseGroup')}
+      >
+        <MenuItem value="">Без группы</MenuItem>
+        {groups?.results?.map((group) => (
+          <MenuItem key={group.id} value={String(group.id)}>
+            {group.name}
+          </MenuItem>
+        ))}
+      </TextField>
+
+      {formik.status && <Alert severity="error">{formik.status}</Alert>}
+
+      <Button type="submit" variant="contained" disabled={formik.isSubmitting}>
+        Зарегистрироваться
+      </Button>
+      <Typography variant="body2">
+        Уже есть аккаунт? <Link to={PATHS.login()}>Войти</Link>
+      </Typography>
+    </Box>
+  );
+};
+```
+
+Что здесь важно:
+
+1. **`useFormik` — тоже хук**, поэтому вызываем его до раннего `return` (`if (isAuth) ...`), как и остальные хуки.
+2. **`validate` — проверки на фронтенде.** Всё, что можно проверить без сервера: пустые поля, символы в `username`, длина пароля, совпадение паролей. Пока `validate` возвращает ошибки, `onSubmit` не вызывается и запрос не уходит.
+3. **Сервер всё равно главный.** Занятый email или «слишком простой пароль» знает только он. Его ошибки — массивы, а Formik ждёт строку на поле: склеиваем через `.join(' ')` и кладём через `setErrors`. Имена полей у сервера и формы могут отличаться: `course_group` → `courseGroup`. Как только пользователь поменяет любое поле, Formik снова запустит `validate`, и ошибки сервера пропадут — пользователь их уже увидел и исправляет.
+4. **`setStatus`** — для ошибки, которая не относится к полю: `non_field_errors`, `500`, нет сети. Выводим `formik.status` в `Alert`.
+5. **Ошибку показываем только у тронутого поля** — `formik.touched[field]`. Иначе пользователь откроет страницу, а все поля уже красные. При нажатии «Зарегистрироваться» Formik помечает тронутыми все поля.
+6. **`{...formik.getFieldProps('username')}`** — то же, что `name`, `value`, `onChange` и `onBlur` по отдельности. `name` должен совпадать с ключом в `initialValues`, иначе значение запишется не туда. У селекта `onBlur` не передаём: MUI вызывает его на элементе без `name`, и Formik ругается в консоли.
+7. **`noValidate`** у формы отключает встроенные подсказки браузера для `required` и `type="email"`, чтобы ошибки показывал только Formik и одинаково во всех браузерах. `required` у полей оставляем ради звёздочки в подписи.
+8. **`course_group`** в селекте — строка (`'3'`), а серверу нужно число или `null`: `Number(values.courseGroup)`.
+9. **`isSuccess`** — регистрация прошла, вместо формы показываем «Проверьте почту». Если письма нет, кнопка отправляет его повторно: `POST /auth/users/resend_activation/ { email }`.
+10. **`helperText=" "`** у повтора пароля — пустая строка-пробел держит место под подсказку, и форма не прыгает, когда появляется ошибка.
+
+`src/paths.ts`
+
+```ts
+export const PATHS = {
+  // ...
+  login: () => '/login',
+  register: () => '/register',
+};
+```
+
+`src/App.tsx`
+
+```tsx
+import { RegisterPage } from './pages/RegisterPage';
+
+// рядом с /login, НЕ внутри ProtectedRoute
+<Route path={PATHS.register()} element={<RegisterPage />} />
+```
+
+> Не регистрируйте десятки тестовых аккаунтов на настоящую почту: проверяйте ошибки валидации (они не создают пользователя), а полный путь пройдите один раз. И не оставляйте в `initialValues` свои email и пароль — они уедут в репозиторий.
+
+---
+
+## 8.8. OAuth 2: «Войти через Google»
+
+### Задача
+
+Хотим, чтобы пользователь вошёл в наш блог через Google. Просить у него пароль от Google нельзя: мы получим доступ ко всему аккаунту, а пользователь должен нам доверять. **OAuth 2** — протокол, по которому Google сам спрашивает пользователя «Разрешить блогу видеть ваш email?» и выдаёт нам токен с **только этим** доступом.
+
+Аналогия — ключ от машины для парковщика: заводит и паркует, но не открывает багажник. Ключ даёт хозяин (пользователь), а не сам парковщик берёт.
+
+### Участники
+
+| Роль                        | Кто это у нас                     |
+| --------------------------- | --------------------------------- |
+| **Resource Owner**          | пользователь, владелец аккаунта    |
+| **Client**                  | наше приложение (блог)             |
+| **Authorization Server**    | `accounts.google.com` — спрашивает пароль и выдаёт токены |
+| **Resource Server**         | API Google с данными пользователя  |
+
+Перед началом приложение регистрируют у провайдера (Google Cloud Console, GitHub → Settings → Developer settings) и получают `client_id` и разрешённый `redirect_uri` — адрес, куда провайдер вернёт пользователя.
+
+### Authorization Code + PKCE
+
+Главный и рекомендуемый сценарий (grant type) для сайтов и мобильных приложений:
+
+```none
+1. Пользователь жмёт «Войти через Google»
+        ↓
+2. Наш сайт перенаправляет на Google:
+   https://accounts.google.com/o/oauth2/v2/auth
+     ?response_type=code
+     &client_id=my-blog
+     &redirect_uri=https://blog.by/oauth/callback
+     &scope=openid email profile          ← что просим
+     &state=x7Kp2...                      ← случайная строка, защита от подделки
+     &code_challenge=E9Melhoa...          ← PKCE
+     &code_challenge_method=S256
+        ↓
+3. Google: вход + экран «Разрешить блогу доступ к email и профилю?» → «Разрешить»
+        ↓
+4. Google возвращает на наш сайт с одноразовым кодом:
+   https://blog.by/oauth/callback?code=4/0AY0e-g7...&state=x7Kp2...
+        ↓
+5. Проверяем, что state совпал. Меняем code на токены:
+   POST https://oauth2.googleapis.com/token { code, code_verifier, client_id, redirect_uri }
+        ↓
+6. Ответ: { access_token, refresh_token, id_token, expires_in }
+```
+
+Зачем такие сложности, почему не отдать токен сразу в шаге 4? Адрес с параметрами остаётся в истории браузера, логах серверов, заголовке `Referer`. Поэтому в адресе только **одноразовый код**, который сам по себе бесполезен.
+
+**PKCE** (Proof Key for Code Exchange, «пикси») — защита на случай, если код всё-таки перехватили:
+
+```none
+code_verifier  = случайная строка, храним у себя, никому не показываем
+code_challenge = base64url(SHA-256(code_verifier))   → отправляем в шаге 2
+
+В шаге 5 отправляем сам code_verifier. Провайдер считает от него SHA-256
+и сравнивает с code_challenge из шага 2. Перехватчик кода verifier не знает.
+```
+
+**`state`** — случайная строка, которую мы отправили и должны получить обратно. Если пришёл чужой `state`, это не наш вход: кто-то подсовывает нам свой код (CSRF).
+
+### Код на фронтенде
+
+Наш учебный сервер OAuth не поддерживает, поэтому адреса ниже — для примера. Шаг 2 — отправить пользователя к провайдеру:
+
+`src/shared/oauth.ts`
+
+```ts
+// Пример для учебного провайдера. У каждого провайдера свои адреса — смотрите его документацию
+const AUTHORIZE_URL = 'https://auth.example.com/oauth/authorize';
+const CLIENT_ID = 'my-blog-spa'; // выдают при регистрации приложения у провайдера
+const REDIRECT_URI = `${window.location.origin}/oauth/callback`;
+
+// случайная строка в base64url
+const randomString = (bytes = 32) =>
+  btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(bytes))))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+
+// code_challenge = base64url(SHA-256(code_verifier))
+const sha256Base64Url = async (text: string) => {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return btoa(String.fromCharCode(...new Uint8Array(hash)))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+};
+
+// Шаг 1: отправляем пользователя на страницу входа провайдера
+export const startOAuthLogin = async () => {
+  const state = randomString(16); // защита от подделки ответа (CSRF)
+  const codeVerifier = randomString(32); // секрет PKCE, остаётся у нас
+
+  // переживут переход на чужой сайт и обратно
+  sessionStorage.setItem('oauth_state', state);
+  sessionStorage.setItem('oauth_verifier', codeVerifier);
+
+  const params = new URLSearchParams({
+    response_type: 'code',
+    client_id: CLIENT_ID,
+    redirect_uri: REDIRECT_URI,
+    scope: 'openid email profile',
+    state,
+    code_challenge: await sha256Base64Url(codeVerifier),
+    code_challenge_method: 'S256',
+  });
+
+  window.location.assign(`${AUTHORIZE_URL}?${params}`);
+};
+```
+
+Шаги 4–6 — страница, куда провайдер возвращает пользователя:
+
+`src/pages/OAuthCallbackPage/OAuthCallbackPage.tsx`
+
+```tsx
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router';
+import { Alert, CircularProgress } from '@mui/material';
+import { useAuth } from '../../context/AuthContext';
+
+// /oauth/callback?code=...&state=... — сюда провайдер возвращает пользователя
+export const OAuthCallbackPage = () => {
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const { login } = useAuth();
+  const [error, setError] = useState('');
+  const isSent = useRef(false); // code одноразовый, а StrictMode запустит эффект дважды
+
+  useEffect(() => {
+    if (isSent.current) return;
+    isSent.current = true;
+
+    const code = searchParams.get('code');
+    const state = searchParams.get('state');
+    const codeVerifier = sessionStorage.getItem('oauth_verifier');
+
+    // state не совпал — ответ не на наш запрос
+    if (!code || !codeVerifier || state !== sessionStorage.getItem('oauth_state')) {
+      setError('Ссылка входа недействительна');
+      return;
+    }
+
+    // Шаг 2: меняем code на токены. Обычно через свой бэкенд, он же выдаёт свои JWT
+    fetch('/api/auth/oauth/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code, code_verifier: codeVerifier }),
+    })
+      .then((response) => {
+        if (!response.ok) throw new Error(String(response.status));
+        return response.json() as Promise<{ access: string; refresh: string }>;
+      })
+      .then(({ access, refresh }) => {
+        login(access, refresh);
+        navigate('/', { replace: true });
+      })
+      .catch(() => setError('Не удалось войти'))
+      .finally(() => {
+        sessionStorage.removeItem('oauth_state');
+        sessionStorage.removeItem('oauth_verifier');
+      });
+  }, [searchParams, navigate, login]);
+
+  return error ? <Alert severity="error">{error}</Alert> : <CircularProgress />;
+};
+```
+
+Обычно шаг 5 делает **наш бэкенд**: получает от фронтенда `code`, сам меняет его у Google на токены, узнаёт email пользователя, находит или создаёт его у себя и выдаёт **свои** `access` и `refresh` — такие же, как при обычном логине. Дальше всё работает как в 8.6.
+
+> На практике руками это пишут редко: есть готовые библиотеки — `@react-oauth/google`, `oidc-client-ts`, SDK Auth0, Keycloak, Firebase Auth. Но что происходит внутри, полезно понимать: на собеседованиях спрашивают.
+
+### Другие сценарии (grant types)
+
+| Сценарий                       | Когда                                      | Статус                    |
+| ------------------------------ | ------------------------------------------ | ------------------------- |
+| **Authorization Code + PKCE**  | сайты, SPA, мобильные приложения           | рекомендуется             |
+| **Client Credentials**         | сервер ↔ сервер, без пользователя          | рекомендуется             |
+| **Device Code**                | телевизор, консоль: «введите код на телефоне» | рекомендуется          |
+| **Refresh Token**              | обновить `access_token`                    | то же, что 8.4            |
+| Implicit                       | токен сразу в адресе, для SPA              | **устарел**, не использовать |
+| Password                       | приложение само спрашивает логин и пароль  | **устарел**, не использовать |
+
+### OAuth 2, OpenID Connect и JWT
+
+- **OAuth 2** — про **доступ**: «блогу можно читать email». Это протокол, то есть порядок действий.
+- **OpenID Connect (OIDC)** — надстройка над OAuth 2 про **вход**: добавляет `scope=openid` и `id_token` с данными пользователя (кто вошёл).
+- **JWT** — **формат** токена. `id_token` в OIDC всегда JWT. `access_token` в OAuth может быть JWT, а может быть просто случайной строкой.
+
+То есть «OAuth или JWT?» — неправильный вопрос: OAuth — порядок действий, JWT — формат строки, они часто работают вместе.
+
+---
+
+## 8.9. Проверяем
+
+1. `npm run dev`, открываем `/register`, жмём «Зарегистрироваться» с пустой формой — ошибки под полями, а в **Network** запроса нет: сработал `validate`. Пароли в двух полях разные — «Пароли не совпадают». Вводим уже занятый email — в **Network** ответ `400`, текст сервера под полем Email.
+2. Регистрируемся по-настоящему — «Проверьте почту», ответ `201`. Пробуем войти до активации — «Неверный email или пароль» (`401`).
+3. Открываем ссылку из письма на `localhost` (7.10), затем входим.
+4. Выходим и открываем `/posts` — попадаем на `/login`.
+5. Входим. Возвращает на `/posts`. В **Application → Local Storage** — `access` и `refresh`.
+6. Во вкладке **Network** у запроса `posts/` есть заголовок `Authorization: Bearer eyJ...`.
+7. Копируем `access` на [jwt.io](https://jwt.io) — видим `user_id` и `exp`.
+8. Портим `access` в Local Storage (меняем пару символов) и обновляем список. В Network: `posts/` → `401`, `refresh/` → `200`, снова `posts/` → `200`. Пользователь ничего не заметил.
+9. Портим и `refresh`, и `access`. Следующий запрос: `401`, `refresh/` → `401`, токены удалены, нас перекинуло на `/login`.
+10. Открываем сайт во второй вкладке, жмём «Выйти» в первой — вторая тоже разлогинилась (событие `storage`).
+11. Неверный пароль — «Неверный email или пароль», запроса на `refresh/` нет.
+
+---
+
+## 8.10. Итоговая структура
+
+```
+openapi-config.ts              # /^authUsers/ — регистрация, повторное письмо, me…
+package.json                   # + formik
+src/
+├── shared/
+│   ├── jwt.ts                 # decodeJwt, isTokenExpired
+│   ├── tokens.ts              # save / clear / getAccess / getRefresh + событие auth-change
+│   └── oauth.ts               # пример: startOAuthLogin (PKCE)
+├── context/
+│   └── AuthContext.tsx        # isAuth = есть живой refresh; login(access, refresh), logout()
+├── store/api/
+│   └── baseApi.ts             # Bearer в заголовок + на 401 refresh и повтор
+├── components/
+│   ├── ProtectedRoute/        # нет входа → /login, state.from
+│   └── Header/IsAuthToggle.tsx  # «Войти» / «Выйти» + resetApiState
+└── pages/
+    ├── LoginPage/             # POST /auth/jwt/create/ → обратно на from
+    ├── RegisterPage/          # Formik: validate + ошибки сервера по полям → «Проверьте почту»
+    └── OAuthCallbackPage/     # пример: проверка state, code → токены
+```
+
+---
+
+## 8.11. Частые ошибки
+
+- **Путаем `401` и `403`** — на `403` отправляем на логин, а пользователь уже вошёл, ему просто нельзя. `401` — кто ты?, `403` — тебе нельзя.
+- **Храним в payload JWT секреты** — payload читает кто угодно через `atob`. Подпись защищает от изменения, а не от чтения.
+- **Проверяем подпись JWT на фронтенде** — для этого нужен секрет сервера, а в коде фронтенда его увидит любой. Фронтенд только читает `exp` и данные.
+- **`exp` сравниваем с `Date.now()` напрямую** — `exp` в секундах, `Date.now()` в миллисекундах. Нужно `exp * 1000`.
+- **Отправляем `refresh` в заголовке `Authorization`** — сервер ответит `401`: там ждут `access`. `refresh` уходит только в тело `/auth/jwt/refresh/`.
+- **Забыли `Bearer `** или пробел после него: `Authorization: Bearer${token}` — сервер не узнает заголовок.
+- **Обновляем токен на `401` от логина** — неверный пароль превращается в лишний запрос на `refresh/` (8.6, пункт 2).
+- **Каждый упавший запрос делает свой refresh** — 3 параллельных `401` → 3 запроса на `refresh/`. Один общий промис `refreshPromise`.
+- **Бесконечный цикл обновления** — запрос на `refresh/` сам получил `401` и снова пошёл обновлять. Повторяем запрос только один раз, при неудаче — `tokens.clear()`.
+- **После неудачного refresh не повторяем запрос** — старый токен в заголовке ломает даже публичные запросы: посты и регистрация отвечают `401`. После `tokens.clear()` повторяем один раз как гость.
+- **Сохраняем токены после регистрации** — их там нет: `POST /auth/users/` возвращает только данные пользователя. Входить можно только после активации.
+- **Ждём ошибку поля строкой** — сервер присылает массив: `{ "email": ["..."] }`. Выводим через `.join(' ')`.
+- **`name` поля не совпадает с ключом в `initialValues`** — Formik запишет значение не туда, поле «не печатается».
+- **Показываем `formik.errors` без `touched`** — пользователь открыл страницу, а все поля уже красные.
+- **Кладём в `setErrors` массив сервера** — Formik ждёт строку на поле: `.join(' ')`.
+- **Ждём, что `onSubmit` вызовется при ошибках `validate`** — не вызовется: пока есть ошибки, запрос не уходит. Так и задумано.
+- **`course_group: '3'` строкой** — сервер ждёт число или `null`.
+- **`RegisterPage` внутри `ProtectedRoute`** — незалогиненный пользователь не попадёт на регистрацию.
+- **Выход без `resetApiState()`** — в кэше RTK Query остались данные прошлого пользователя.
+- **Ждём событие `storage` в той же вкладке** — оно приходит только в другие. Для своей вкладки — своё событие.
+- **`isAuth` по `access`** — `access` истёк через 5 минут, и пользователя выкинуло, хотя `refresh` живой. Смотрим на `refresh`.
+- **`LoginPage` внутри `ProtectedRoute`** — незалогиненного туда не пустит, а залогиненному она не нужна: бесконечный редирект.
+- **Токен в `console.log` или в адресе страницы** — попадёт в логи, историю и `Referer`. Токен — как пароль.
+- **OAuth без `state`** — злоумышленник может подсунуть свой `code`, и пользователь войдёт в чужой аккаунт.
+- **Implicit flow в новом проекте** — устарел. Для SPA — Authorization Code + PKCE.
+- **`client_secret` в коде фронтенда** — любой увидит его в DevTools. Секрет живёт только на бэкенде, фронтенду хватает PKCE.
+
+---
+
+# Глава 9. Авторизация. Часть 2
+
+## 9.1. Что делаем в уроке
+
+В главе 8 мы научились входить и сохранять токены. Теперь собираем весь путь пользователя от регистрации до личного кабинета и доводим до ума обновление токена:
+
+```none
+/register      POST /auth/users/                       → 201, письмо на почту
+      ↓
+письмо         ссылка /activate/:uid/:token
+      ↓
+/activate      POST /auth/users/activation/             → 204
+      ↓
+/login         POST /auth/jwt/create/                   → { access, refresh }
+      ↓
+шапка          GET /auth/users/me/                      → { id, username, email } → кэш RTK Query
+      ↓
+/profile       PATCH /auth/users/me/, POST /auth/users/set_password/
+      ↓
+access истёк   POST /auth/jwt/refresh/                  → новый access, пользователь ничего не заметил
+```
+
+Новые эндпоинты урока ([Swagger, раздел auth](https://studapi.teachmeskills.by/api/schema/swagger-ui/#/auth)). Хуки для них уже сгенерированы в 8.7 шаблоном `/^authUsers/`:
+
+| Запрос                              | Тело                                    | Ответ                          | Хук                                         |
+| ----------------------------------- | --------------------------------------- | ------------------------------ | ------------------------------------------- |
+| `GET /auth/users/me/`               | —                                       | `200 { id, username, email }`  | `useAuthUsersMeRetrieveQuery`               |
+| `PATCH /auth/users/me/`             | `{ username }`                          | `200 { id, username, email }`  | `useAuthUsersMePartialUpdateMutation`       |
+| `POST /auth/users/set_password/`    | `{ current_password, new_password }`    | `204`, `400` — ошибки по полям | `useAuthUsersSetPasswordCreateMutation`     |
+| `POST /auth/users/resend_activation/` | `{ email }`                           | `204`                          | `useAuthUsersResendActivationCreateMutation` |
+| `GET /blog/posts/my_posts/`         | —                                       | `200 { count, results }`       | `useBlogPostsMyPostsListQuery` (домашка)    |
+
+План:
+
+1. Доработать регистрацию и активацию: после активации — сразу на вход, на входе — «письмо не пришло?».
+2. После входа загрузить текущего пользователя через RTK Query.
+3. Меню пользователя в шапке и страница «Личный кабинет».
+4. Упростить обновление токена: один запрос обновляет, остальные ждут — с помощью mutex.
+
+---
+
+## 9.2. Регистрация и активация через email
+
+### Как это устроено на сервере
+
+Наш сервер использует библиотеку **Djoser** (Django). Почту отправляет сервер, фронтенд только показывает формы:
+
+```none
+Фронтенд                          Сервер                               Почта
+────────                          ──────                               ─────
+POST /auth/users/  ───────────→   создаёт пользователя is_active=false
+                                  генерирует uid и token
+                                  отправляет письмо  ────────────────→  «Активируйте аккаунт:
+                   ←───────────   201 { id, username, email }            .../activate/Ng/atj1td-…»
+«Проверьте почту»
+                                                                         пользователь жмёт ссылку
+/activate/Ng/atj1td-…  ←──────────────────────────────────────────────── (меняем домен на localhost, 7.10)
+POST /auth/users/activation/ { uid, token }
+                   ───────────→   проверяет token, is_active=true
+                   ←───────────   204
+«Аккаунт активирован» → /login
+```
+
+| Что                  | Что значит                                                                 |
+| -------------------- | -------------------------------------------------------------------------- |
+| `uid`                | `id` пользователя в base64: `Ng` → `atob('Ng==')` → `'6'`                  |
+| `token`              | одноразовая подпись: перестаёт работать после активации или через несколько дней |
+| `is_active=false`    | пока аккаунт не активен, `POST /auth/jwt/create/` отвечает `401`, как на неверный пароль |
+
+Отсюда две проблемы, которые решим:
+
+1. После активации пользователь видит «Аккаунт активирован» и кнопку «На главную». Логичнее сразу вести на вход и показать там, что всё получилось.
+2. Пользователь потерял письмо или не открыл его, пытается войти — и видит «Неверный email или пароль». Он уверен, что пароль верный, и не понимает, что делать. Дадим ему отправить письмо ещё раз прямо со страницы входа.
+
+### После активации — на вход
+
+В `ActivatePage` (7.10) меняем кнопку: при успехе ведём на `/login` и передаём в `state` флаг `activated`.
+
+`src/pages/ActivatePage/index.tsx`
+
+```tsx
+import { PATHS } from '../../paths';
+
+// ...вместо кнопки «На главную»
+{isSuccess || isAlreadyActive ? (
+  <Button component={Link} to={PATHS.login()} state={{ activated: true }} variant="contained">
+    Войти
+  </Button>
+) : (
+  isError && <Button component={Link} to="/">На главную</Button>
+)}
+```
+
+`state` мы уже передавали в `ProtectedRoute` (8.6): данные едут вместе с переходом, но не видны в адресе. `LoginPage` прочитает их через `useLocation()`.
+
+### «Письмо не пришло?» — диалог
+
+Отдельный компонент: кнопка-ссылка, по нажатию открывается MUI `Dialog` с полем email.
+
+`src/components/ResendActivationDialog/ResendActivationDialog.tsx`
+
+```tsx
+import { useState, type FormEvent } from 'react';
+import {
+  Alert, Button, Dialog, DialogActions, DialogContent, DialogContentText,
+  DialogTitle, TextField,
+} from '@mui/material';
+import { useAuthUsersResendActivationCreateMutation } from '../../store/api/blogApi.generated';
+
+interface ResendActivationDialogProps {
+  defaultEmail?: string; // подставим то, что пользователь уже ввёл в форме входа
+}
+
+export const ResendActivationDialog = ({ defaultEmail = '' }: ResendActivationDialogProps) => {
+  const [open, setOpen] = useState(false);
+  const [email, setEmail] = useState(defaultEmail);
+
+  // POST /auth/users/resend_activation/ { email } → 204
+  const [resend, { isLoading, isSuccess, isError, reset }] =
+    useAuthUsersResendActivationCreateMutation();
+
+  const handleOpen = () => {
+    setEmail(defaultEmail);
+    reset(); // сбрасываем isSuccess / isError от прошлого раза
+    setOpen(true);
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    try {
+      await resend({ sendEmailResetRequest: { email } }).unwrap();
+    } catch {
+      // покажет isError
+    }
+  };
+
+  return (
+    <>
+      <Button size="small" onClick={handleOpen} sx={{ justifySelf: 'start', px: 0 }}>
+        Не пришло письмо активации?
+      </Button>
+
+      <Dialog open={open} onClose={() => setOpen(false)} fullWidth maxWidth="xs">
+        <form onSubmit={handleSubmit}>
+          <DialogTitle>Отправить письмо ещё раз</DialogTitle>
+          <DialogContent sx={{ display: 'grid', gap: 2 }}>
+            <DialogContentText>
+              Укажите email, на который регистрировались. Ссылка из нового письма активирует аккаунт.
+            </DialogContentText>
+            <TextField
+              label="Email"
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+              autoFocus
+            />
+            {isSuccess && (
+              <Alert severity="success">
+                Если такой аккаунт есть и он ещё не активен, письмо уже в пути. Проверьте «Спам».
+              </Alert>
+            )}
+            {isError && <Alert severity="error">Не удалось отправить. Проверьте email.</Alert>}
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setOpen(false)}>Закрыть</Button>
+            <Button type="submit" variant="contained" disabled={isLoading || isSuccess}>
+              Отправить
+            </Button>
+          </DialogActions>
+        </form>
+      </Dialog>
+    </>
+  );
+};
+```
+
+Что здесь важно:
+
+1. **`<form>` внутри `Dialog`** оборачивает и поле, и кнопки — тогда `type="submit"` и Enter в поле работают как в обычной форме.
+2. **`reset()`** у mutation сбрасывает её флаги. Без него при втором открытии диалога сразу будет висеть «письмо уже в пути».
+3. **Осторожный текст успеха.** Сервер может ответить `204` и на email, которого нет в базе: так никто не узнает, зарегистрирован ли человек на сайте. Поэтому пишем «если такой аккаунт есть».
+4. **`autoFocus`** — курсор сразу в поле, MUI сам вернёт фокус на кнопку после закрытия.
+
+### LoginPage: сообщение после активации и подсказка при 401
+
+`src/pages/LoginPage/index.tsx`
+
+```tsx
+import { useState, type FormEvent } from 'react';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router';
+import { Alert, Box, Button, TextField, Typography } from '@mui/material';
+import { useAuthJwtCreateCreateMutation } from '../../store/api/blogApi.generated';
+import { useAuth } from '../../context/AuthContext';
+import { ResendActivationDialog } from '../../components/ResendActivationDialog/ResendActivationDialog';
+import { PATHS } from '../../paths';
+
+interface LoginLocationState {
+  from?: string;       // кладёт ProtectedRoute (8.6)
+  activated?: boolean; // кладёт ActivatePage (9.2)
+}
+
+export const LoginPage = () => {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { isAuth, login } = useAuth();
+
+  const state = location.state as LoginLocationState | null;
+  const from = state?.from ?? '/';
+
+  const [createToken, { isLoading, isError }] = useAuthJwtCreateCreateMutation();
+
+  if (isAuth) return <Navigate to={from} replace />;
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    try {
+      const { access, refresh } = await createToken({
+        tokenObtainPairRequest: { email, password },
+      }).unwrap();
+
+      login(access, refresh);
+      navigate(from, { replace: true });
+    } catch {
+      // ошибку покажет isError
+    }
+  };
+
+  return (
+    <Box component="form" onSubmit={handleSubmit} sx={{ display: 'grid', gap: 2, maxWidth: 360, py: 2, mx: 'auto' }}>
+      <Typography variant="h4">Вход</Typography>
+
+      {state?.activated && !isError && (
+        <Alert severity="success">Аккаунт активирован. Войдите с email и паролем.</Alert>
+      )}
+
+      <TextField label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+      <TextField
+        label="Пароль"
+        type="password"
+        value={password}
+        onChange={(e) => setPassword(e.target.value)}
+      />
+
+      {isError && (
+        <Alert severity="error">
+          Неверный email или пароль. Если вы только что зарегистрировались — сначала
+          активируйте аккаунт по ссылке из письма.
+        </Alert>
+      )}
+      {/* показываем после неудачной попытки: email уже введён, подставим его в диалог */}
+      {isError && <ResendActivationDialog defaultEmail={email} />}
+
+      <Button type="submit" variant="contained" disabled={isLoading}>
+        Войти
+      </Button>
+      <Typography variant="body2">
+        Нет аккаунта? <Link to={PATHS.register()}>Зарегистрироваться</Link>
+      </Typography>
+    </Box>
+  );
+};
+```
+
+Сервер отвечает `401` одинаково и на неверный пароль, и на неактивный аккаунт — различить их мы не можем. Поэтому текст ошибки называет обе причины, а кнопка «Не пришло письмо?» появляется только после неудачной попытки, чтобы не мешать тем, у кого всё в порядке.
+
+> `ResendActivationDialog` можно поставить и на экран «Проверьте почту» в `RegisterPage` (8.7) вместо кнопки повторной отправки — передайте туда `defaultEmail={formik.values.email}`.
+
+---
+
+## 9.3. Авторизация: текущий пользователь
+
+### Зачем запрашивать пользователя
+
+В `access`-токене есть только `user_id` (8.3). Для шапки нужны имя и email, для «Моих постов» и проверки «это мой пост?» — `id`. Всё это отдаёт `GET /auth/users/me/` — «кто я по этому токену»:
+
+```json
+{ "username": "artur", "id": 6, "email": "artur@example.com" }
+```
+
+Свой slice для пользователя не заводим: ответ и так лежит в Redux — в кэше RTK Query (`state.api`). Любой компонент получает его тем же хуком `useAuthUsersMeRetrieveQuery`, а RTK Query отправит один запрос на всех и раздаст ответ из кэша.
+
+### Тег `auth` в baseApi
+
+Сгенерированные эндпоинты `/auth/users/me/` помечены тегом `auth`: `GET` его **даёт** (`providesTags`), `PATCH` — **сбрасывает** (`invalidatesTags`). Чтобы теги работали, тип тега нужно объявить:
+
+`src/store/api/baseApi.ts`
+
+```ts
+export const baseApi = createApi({
+  // ...
+  tagTypes: ['blog', 'auth'],
+});
+```
+
+Теперь после `PATCH /auth/users/me/` RTK Query сам перезапросит `GET /auth/users/me/`, и новое имя появится везде, где используется пользователь.
+
+### Хук useCurrentUser
+
+Чтобы не повторять в каждом компоненте `skip` и разбор ответа, оборачиваем запрос в свой хук:
+
+`src/hooks/useCurrentUser.ts`
+
+```ts
+import { useAuth } from '../context/AuthContext';
+import { useAuthUsersMeRetrieveQuery } from '../store/api/blogApi.generated';
+
+// Текущий пользователь из кэша RTK Query: GET /auth/users/me/
+export const useCurrentUser = () => {
+  const { isAuth } = useAuth();
+
+  // skip: гостю /me/ не нужен — сервер всё равно ответит 401
+  const { data: user, isLoading, isError } = useAuthUsersMeRetrieveQuery(undefined, {
+    skip: !isAuth,
+  });
+
+  return { user, isLoading, isError };
+};
+```
+
+Что здесь важно:
+
+1. **`skip: !isAuth`** — пока пользователь не вошёл, запрос не отправляется. Как только `login()` сохранит токены, `isAuth` станет `true`, и запрос уйдёт сам.
+2. **После выхода `user` сам станет `undefined`.** Когда `skip` снова `true`, хук возвращает пустое состояние без `data`. Это работает и для кнопки «Выйти», и когда `baseApi` удалил токены из-за истёкшего `refresh` (8.6): в обоих случаях `isAuth` становится `false`.
+3. **Первый аргумент `undefined`** — у `/me/` нет параметров, но аргумент обязателен, иначе некуда передать второй — настройки.
+4. **Хук можно вызывать в нескольких компонентах.** RTK Query отправит один запрос и раздаст ответ всем.
+5. **`resetApiState()` при выходе** (8.6) удаляет и пользователя из кэша — следующий вошедший не увидит чужое имя даже на мгновение.
+
+Поток целиком:
+
+```none
+LoginPage → login(access, refresh) → isAuth = true
+        ↓ skip: false
+useAuthUsersMeRetrieveQuery → GET /auth/users/me/  (Bearer access)
+        ↓ 200 { id, username, email }
+кэш RTK Query: state.api.queries['authUsersMeRetrieve(undefined)']
+        ↓
+UserMenu, ProfilePage: const { user } = useCurrentUser()
+```
+
+### Меню пользователя в шапке
+
+Вместо одной кнопки «Выйти» — аватар с первой буквой имени и меню: «Личный кабинет», «Мои посты», «Выйти».
+
+`src/components/Header/UserMenu.tsx`
+
+```tsx
+import { useState } from 'react';
+import { Link } from 'react-router';
+import {
+  Avatar, Box, Divider, IconButton, ListItemIcon, Menu, MenuItem, Skeleton, Tooltip, Typography,
+} from '@mui/material';
+import PersonIcon from '@mui/icons-material/Person';
+import ArticleIcon from '@mui/icons-material/Article';
+import LogoutIcon from '@mui/icons-material/Logout';
+import { useAuth } from '../../context/AuthContext';
+import { useCurrentUser } from '../../hooks/useCurrentUser';
+import { useAppDispatch } from '../../store/hooks';
+import { baseApi } from '../../store/api/baseApi';
+import { PATHS } from '../../paths';
+
+export const UserMenu = () => {
+  // элемент, к которому «прилипает» меню; null — меню закрыто
+  const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
+  const { logout } = useAuth();
+  const { user, isLoading } = useCurrentUser();
+  const dispatch = useAppDispatch();
+
+  const close = () => setAnchorEl(null);
+
+  const handleLogout = () => {
+    close();
+    logout();
+    dispatch(baseApi.util.resetApiState()); // кэш прошлого пользователя (8.6)
+  };
+
+  if (isLoading) return <Skeleton variant="circular" width={32} height={32} />;
+
+  return (
+    <>
+      <Tooltip title="Аккаунт">
+        <IconButton onClick={(e) => setAnchorEl(e.currentTarget)} size="small">
+          <Avatar sx={{ width: 32, height: 32, bgcolor: 'primary.main', fontSize: 16 }}>
+            {user?.username.charAt(0).toUpperCase() ?? '?'}
+          </Avatar>
+        </IconButton>
+      </Tooltip>
+
+      <Menu
+        anchorEl={anchorEl}
+        open={Boolean(anchorEl)}
+        onClose={close}
+        // меню открывается под аватаром, прижато к правому краю
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+        transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+      >
+        <Box sx={{ px: 2, py: 1 }}>
+          <Typography sx={{ fontWeight: 600 }}>{user?.username}</Typography>
+          <Typography variant="body2" color="text.secondary">{user?.email}</Typography>
+        </Box>
+        <Divider />
+        <MenuItem component={Link} to={PATHS.profile()} onClick={close}>
+          <ListItemIcon><PersonIcon fontSize="small" /></ListItemIcon>
+          Личный кабинет
+        </MenuItem>
+        <MenuItem component={Link} to={PATHS.myPosts()} onClick={close}>
+          <ListItemIcon><ArticleIcon fontSize="small" /></ListItemIcon>
+          Мои посты
+        </MenuItem>
+        <Divider />
+        <MenuItem onClick={handleLogout}>
+          <ListItemIcon><LogoutIcon fontSize="small" /></ListItemIcon>
+          Выйти
+        </MenuItem>
+      </Menu>
+    </>
+  );
+};
+```
+
+`src/components/Header/IsAuthToggle.tsx`
+
+```tsx
+import { IconButton, Tooltip } from '@mui/material';
+import LoginIcon from '@mui/icons-material/Login';
+import { Link } from 'react-router';
+import { useAuth } from '../../context/AuthContext';
+import { UserMenu } from './UserMenu';
+import { PATHS } from '../../paths';
+
+export const IsAuthToggle = () => {
+  const { isAuth } = useAuth();
+
+  if (isAuth) return <UserMenu />;
+
+  return (
+    <Tooltip title="Войти">
+      <IconButton color="inherit" component={Link} to={PATHS.login()}>
+        <LoginIcon />
+      </IconButton>
+    </Tooltip>
+  );
+};
+```
+
+| MUI                      | Зачем                                                                  |
+| ------------------------ | ---------------------------------------------------------------------- |
+| `Menu` + `anchorEl`      | всплывающее меню. Открыто, пока `anchorEl` не `null`; клик мимо или Esc вызывают `onClose` |
+| `MenuItem component={Link}` | пункт меню — настоящая ссылка: работает Ctrl+клик и «открыть в новой вкладке» |
+| `ListItemIcon`           | иконка слева с правильным отступом                                     |
+| `Avatar`                 | круг с буквой или картинкой (`src`)                                    |
+| `Skeleton variant="circular"` | серый круг-заглушка, пока грузится пользователь                    |
+
+`src/paths.ts`
+
+```ts
+export const PATHS = {
+  // ...
+  login: () => '/login',
+  register: () => '/register',
+  profile: () => '/profile',
+  myPosts: () => '/my-posts',
+};
+```
+
+---
+
+## 9.4. Личный кабинет
+
+Страница `/profile` с двумя вкладками MUI `Tabs`: «Профиль» — данные и смена имени, «Безопасность» — смена пароля. В прошлом уроке мы писали вкладки сами (`components/Tabs`), теперь берём готовые из MUI.
+
+### Ошибки сервера — в общий файл
+
+Разбор ошибок `400` из `RegisterPage` (8.7) понадобится ещё в двух формах. Выносим его:
+
+`src/shared/serverErrors.ts`
+
+```ts
+// Ошибки валидации от сервера: { email: ['...'], password: ['...', '...'] }
+export type ServerErrors = Partial<Record<string, string[]>>;
+
+export const getServerErrors = (error: unknown): ServerErrors | null => {
+  const { status, data } = (error ?? {}) as { status?: number; data?: unknown };
+  return status === 400 && data && typeof data === 'object' ? (data as ServerErrors) : null;
+};
+
+// Ошибка одного поля строкой — для helperText
+export const getFieldError = (error: unknown, field: string) =>
+  getServerErrors(error)?.[field]?.join(' ');
+```
+
+В `RegisterPage` удаляем свои `ServerErrors` и `getServerErrors` и импортируем отсюда.
+
+### Вкладка «Профиль»
+
+`src/pages/ProfilePage/ProfileInfo.tsx`
+
+```tsx
+import { useState, type FormEvent } from 'react';
+import {
+  Avatar, Box, Button, Card, CardContent, Chip, Snackbar, Stack, TextField, Typography,
+} from '@mui/material';
+import {
+  useAuthUsersMePartialUpdateMutation,
+  type UserRead,
+} from '../../store/api/blogApi.generated';
+import { getFieldError } from '../../shared/serverErrors';
+
+interface ProfileInfoProps {
+  user: UserRead;
+}
+
+export const ProfileInfo = ({ user }: ProfileInfoProps) => {
+  const [username, setUsername] = useState(user.username);
+
+  // PATCH /auth/users/me/ { username } → 200 { id, username, email }
+  const [updateMe, { isLoading, isSuccess, error, reset }] = useAuthUsersMePartialUpdateMutation();
+
+  const usernameError = getFieldError(error, 'username');
+  const isChanged = username.trim() !== user.username;
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    try {
+      await updateMe({ patchedUserRequest: { username: username.trim() } }).unwrap();
+      // тег auth сбросился → RTK Query перезапросит /me/ — шапка покажет новое имя
+    } catch {
+      // ошибку покажет usernameError
+    }
+  };
+
+  return (
+    <Card variant="outlined">
+      <CardContent sx={{ display: 'grid', gap: 3 }}>
+        <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
+          <Avatar sx={{ width: 64, height: 64, fontSize: 28, bgcolor: 'primary.main' }}>
+            {user.username.charAt(0).toUpperCase()}
+          </Avatar>
+          <Box>
+            <Typography variant="h6">{user.username}</Typography>
+            <Typography color="text.secondary">{user.email}</Typography>
+            <Chip label={`ID ${user.id}`} size="small" sx={{ mt: 0.5 }} />
+          </Box>
+        </Stack>
+
+        <Box
+          component="form"
+          onSubmit={handleSubmit}
+          sx={{ display: 'flex', gap: 2, alignItems: 'flex-start', flexWrap: 'wrap' }}
+        >
+          <TextField
+            label="Имя пользователя"
+            size="small"
+            value={username}
+            onChange={(e) => {
+              setUsername(e.target.value);
+              reset(); // убираем ошибку сервера, пока пользователь исправляет
+            }}
+            error={Boolean(usernameError)}
+            helperText={usernameError ?? 'Латиница, цифры и @ . + - _'}
+            sx={{ flex: 1, minWidth: 220 }}
+          />
+          <Button type="submit" variant="contained" disabled={!isChanged || isLoading}>
+            Сохранить
+          </Button>
+        </Box>
+      </CardContent>
+
+      <Snackbar open={isSuccess} autoHideDuration={3000} onClose={reset} message="Имя сохранено" />
+    </Card>
+  );
+};
+```
+
+Что здесь важно:
+
+1. **`useState(user.username)`** — начальное значение поля берём из props один раз. Поэтому `ProfileInfo` рендерим, только когда пользователь уже загружен.
+2. **Шапка обновится сама.** `PATCH` сбрасывает тег `auth` → RTK Query перезапрашивает `GET /me/` → `UserMenu` и карточка перерисовались с новым именем. Ничего руками не обновляем.
+3. **Кнопка неактивна, пока имя не поменялось** — `isChanged`. Лишний запрос с тем же именем не уйдёт.
+4. **`Snackbar`** — всплывашка внизу экрана. Открыта, пока `isSuccess`; через 3 секунды вызывает `onClose`, а `reset()` сбрасывает `isSuccess`.
+5. **Email здесь не меняем.** Для этого у сервера отдельный путь с подтверждением по почте: `POST /auth/users/set_email/` с текущим паролем.
+
+### Вкладка «Безопасность»: смена пароля
+
+Три поля и правила, как в регистрации, — снова берём Formik (8.7).
+
+`src/pages/ProfilePage/ChangePasswordForm.tsx`
+
+```tsx
+import { useFormik, type FormikErrors } from 'formik';
+import { Alert, Box, Button, Card, CardContent, TextField, Typography } from '@mui/material';
+import { useAuthUsersSetPasswordCreateMutation } from '../../store/api/blogApi.generated';
+import { getServerErrors } from '../../shared/serverErrors';
+
+interface PasswordFormValues {
+  currentPassword: string;
+  newPassword: string;
+  newPasswordRepeat: string;
+}
+
+const validate = (values: PasswordFormValues) => {
+  const errors: FormikErrors<PasswordFormValues> = {};
+
+  if (!values.currentPassword) errors.currentPassword = 'Введите текущий пароль';
+
+  if (values.newPassword.length < 8) errors.newPassword = 'Не короче 8 символов';
+  else if (/^\d+$/.test(values.newPassword)) errors.newPassword = 'Пароль не может состоять только из цифр';
+  else if (values.newPassword === values.currentPassword) errors.newPassword = 'Новый пароль совпадает со старым';
+
+  if (values.newPasswordRepeat !== values.newPassword) errors.newPasswordRepeat = 'Пароли не совпадают';
+
+  return errors;
+};
+
+export const ChangePasswordForm = () => {
+  // POST /auth/users/set_password/ { current_password, new_password } → 204
+  const [setPassword] = useAuthUsersSetPasswordCreateMutation();
+
+  const formik = useFormik<PasswordFormValues>({
+    initialValues: { currentPassword: '', newPassword: '', newPasswordRepeat: '' },
+    validate,
+    onSubmit: async (values, { setErrors, setStatus, resetForm }) => {
+      setStatus(undefined);
+      try {
+        await setPassword({
+          setPasswordRequest: {
+            current_password: values.currentPassword,
+            new_password: values.newPassword,
+          },
+        }).unwrap();
+
+        // очищаем поля, а сообщение об успехе кладём в status
+        resetForm({ status: { type: 'success', text: 'Пароль изменён' } });
+      } catch (error) {
+        const serverErrors = getServerErrors(error);
+
+        if (!serverErrors) {
+          setStatus({ type: 'error', text: 'Не удалось сменить пароль. Попробуйте позже.' });
+          return;
+        }
+
+        // { "current_password": ["Invalid password."], "new_password": ["This password is too common."] }
+        setErrors({
+          currentPassword: serverErrors.current_password?.join(' '),
+          newPassword: serverErrors.new_password?.join(' '),
+        });
+      }
+    },
+  });
+
+  const errorText = (field: keyof PasswordFormValues) =>
+    formik.touched[field] ? formik.errors[field] : undefined;
+
+  const status = formik.status as { type: 'success' | 'error'; text: string } | undefined;
+
+  return (
+    <Card variant="outlined">
+      <CardContent>
+        <Box
+          component="form"
+          onSubmit={formik.handleSubmit}
+          noValidate
+          sx={{ display: 'grid', gap: 2, maxWidth: 360 }}
+        >
+          <Typography variant="h6">Смена пароля</Typography>
+          <TextField
+            label="Текущий пароль"
+            type="password"
+            autoComplete="current-password"
+            {...formik.getFieldProps('currentPassword')}
+            error={Boolean(errorText('currentPassword'))}
+            helperText={errorText('currentPassword')}
+          />
+          <TextField
+            label="Новый пароль"
+            type="password"
+            autoComplete="new-password"
+            {...formik.getFieldProps('newPassword')}
+            error={Boolean(errorText('newPassword'))}
+            helperText={errorText('newPassword') ?? 'Не короче 8 символов, не только цифры'}
+          />
+          <TextField
+            label="Повторите новый пароль"
+            type="password"
+            autoComplete="new-password"
+            {...formik.getFieldProps('newPasswordRepeat')}
+            error={Boolean(errorText('newPasswordRepeat'))}
+            helperText={errorText('newPasswordRepeat') ?? ' '}
+          />
+
+          {status && <Alert severity={status.type}>{status.text}</Alert>}
+
+          <Button type="submit" variant="contained" disabled={formik.isSubmitting}>
+            Сменить пароль
+          </Button>
+        </Box>
+      </CardContent>
+    </Card>
+  );
+};
+```
+
+1. **`resetForm({ status })`** — очищает поля и `touched` и сразу кладёт сообщение об успехе. Если сначала вызвать `setStatus`, а потом `resetForm()`, сообщение сотрётся.
+2. **`autoComplete`** подсказывает менеджеру паролей браузера, какое поле какое: `current-password` — подставить сохранённый, `new-password` — предложить сгенерировать.
+3. **Неверный текущий пароль — это `400`, а не `401`.** Токен в порядке, просто поле заполнено неправильно, поэтому ошибка приходит по полю `current_password`. Наш `baseApi` на `400` не реагирует, refresh не запускается.
+4. **Токены после смены пароля остаются рабочими** до своего `exp`: JWT не хранится на сервере (8.2). Если нужно «выкинуть» все устройства, это делается на бэкенде, например чёрным списком токенов.
+
+### Страница с вкладками
+
+`src/pages/ProfilePage/index.tsx`
+
+```tsx
+import { useState } from 'react';
+import { Alert, Box, Skeleton, Tab, Tabs, Typography } from '@mui/material';
+import { useCurrentUser } from '../../hooks/useCurrentUser';
+import { ProfileInfo } from './ProfileInfo';
+import { ChangePasswordForm } from './ChangePasswordForm';
+
+type ProfileTab = 'info' | 'security';
+
+export const ProfilePage = () => {
+  const [tab, setTab] = useState<ProfileTab>('info');
+  const { user, isError } = useCurrentUser();
+
+  if (isError) return <Alert severity="error">Не удалось загрузить профиль</Alert>;
+
+  return (
+    <Box sx={{ display: 'grid', gap: 2, py: 2, maxWidth: 640 }}>
+      <Typography variant="h4">Личный кабинет</Typography>
+
+      {/* value — какая вкладка активна; onChange получает value нажатой вкладки */}
+      <Tabs value={tab} onChange={(_, value: ProfileTab) => setTab(value)}>
+        <Tab value="info" label="Профиль" />
+        <Tab value="security" label="Безопасность" />
+      </Tabs>
+
+      {!user ? (
+        <Skeleton variant="rounded" height={180} />
+      ) : (
+        <>
+          {/* key: другой пользователь — новый компонент с новым useState */}
+          {tab === 'info' && <ProfileInfo key={user.id} user={user} />}
+          {tab === 'security' && <ChangePasswordForm />}
+        </>
+      )}
+    </Box>
+  );
+};
+```
+
+`src/App.tsx`
+
+```tsx
+import { ProfilePage } from './pages/ProfilePage';
+
+// внутри ProtectedRoute — гостю кабинет не нужен
+<Route element={<ProtectedRoute isAllowed={isAuth} />}>
+  <Route path={PATHS.posts()} element={<PostsPage />} />
+  <Route path={PATHS.post(':id')} element={<PostPage />} />
+  <Route path={PATHS.profile()} element={<ProfilePage />} />
+</Route>
+```
+
+| MUI                   | Зачем                                                                  |
+| --------------------- | ---------------------------------------------------------------------- |
+| `Tabs` + `Tab value`  | вкладки. Активная — та, чей `value` равен `value` у `Tabs`             |
+| `Card variant="outlined"` | карточка с рамкой вместо тени — спокойнее на странице настроек     |
+| `Chip`                | маленькая «плашка» для `ID`                                            |
+| `Skeleton variant="rounded"` | заглушка на месте карточки, пока грузится пользователь          |
+
+> Хотите, чтобы вкладка переживала F5 и на неё можно было дать ссылку — храните её в адресе: `/profile?tab=security` через `useSearchParams`, как фильтры в 7.8.
+
+---
+
+## 9.5. Рефреш токена, когда access истёк
+
+### Идея в одной схеме
+
+`access` живёт минуты (8.4). Когда он истекает, сервер отвечает `401`. Пользователя на логин не отправляем, а тихо меняем `refresh` на новый `access` и повторяем запрос:
+
+```none
+GET /blog/posts/my_posts/   Bearer <старый access>   → 401
+        ↓
+POST /auth/jwt/refresh/ { refresh }                   → 200 { access }  → сохраняем
+        ↓
+GET /blog/posts/my_posts/   Bearer <новый access>    → 200 ✓   (пользователь ничего не заметил)
+
+А если и refresh истёк:
+POST /auth/jwt/refresh/                               → 401  → удаляем токены → /login
+```
+
+Всего три правила:
+
+1. Обновляем только на `401` и только не на логине: `401` от `/auth/jwt/create/` — это неверный пароль.
+2. Повторяем исходный запрос **один** раз. Не получилось — не зацикливаемся.
+3. Токен обновляет **один** запрос, остальные ждут.
+
+### Проблема: несколько запросов сразу
+
+Страница «Мои посты» отправляет сразу несколько запросов: посты, пользователь `/me/`, группы. `access` истёк — все три получают `401`, и каждый бежит обновлять токен:
+
+```none
+без mutex                                   с mutex
+─────────                                   ───────
+posts  → 401 → refresh/ ─┐                  posts  → 401 → 🔒 refresh/ → 🔓 → повтор ✓
+me     → 401 → refresh/  ├─ 3 запроса!      me     → 401 → ждёт 🔒 ........ → повтор ✓
+groups → 401 → refresh/ ─┘                  groups → 401 → ждёт 🔒 ........ → повтор ✓
+```
+
+Три одинаковых `refresh/` — это лишняя нагрузка. А если сервер выдаёт новый `refresh` при каждом обновлении (ротация), второй запрос придёт со старым, уже недействительным `refresh`, получит `401` и разлогинит пользователя.
+
+### Mutex
+
+**Mutex** (mutual exclusion, «взаимное исключение») — замок, который в каждый момент держит только один. Как ключ от единственной примерочной: кто взял ключ — заходит, остальные ждут у двери, пока ключ не вернут.
+
+*Терминал*
+
+```bash
+npm install async-mutex
+```
+
+| Метод                    | Что делает                                                       |
+| ------------------------ | ---------------------------------------------------------------- |
+| `mutex.isLocked()`       | `true`, если замок сейчас кто-то держит                          |
+| `await mutex.acquire()`  | взять замок; возвращает функцию `release` — отпустить его        |
+| `await mutex.waitForUnlock()` | дождаться, пока замок отпустят, не беря его себе            |
+
+### baseApi с mutex
+
+Это и есть рецепт из документации RTK Query. Заменяем `baseQueryWithReauth` из 8.6 целиком: `refreshPromise` больше не нужен, его роль играет mutex.
+
+`src/store/api/baseApi.ts`
+
+```ts
+import {
+  createApi,
+  fetchBaseQuery,
+  type BaseQueryFn,
+  type FetchArgs,
+  type FetchBaseQueryError,
+} from '@reduxjs/toolkit/query/react';
+import { Mutex } from 'async-mutex';
+import { tokens } from '../../shared/tokens';
+
+// Обычный запрос: подставляет access в заголовок
+const rawBaseQuery = fetchBaseQuery({
+  baseUrl: 'https://studapi.teachmeskills.by',
+  prepareHeaders: (headers) => {
+    const access = tokens.getAccess();
+    if (access) {
+      headers.set('Authorization', `Bearer ${access}`);
+    }
+    return headers;
+  },
+});
+
+// Один замок на всё приложение
+const mutex = new Mutex();
+
+const baseQueryWithReauth: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError> = async (
+  args,
+  api,
+  extraOptions,
+) => {
+  // 1. Если прямо сейчас кто-то обновляет токен — ждём, чтобы не уйти со старым
+  await mutex.waitForUnlock();
+
+  // 2. Отправляем запрос
+  let result = await rawBaseQuery(args, api, extraOptions);
+
+  // 3. Не 401 — всё хорошо (или ошибка, которую рефреш не исправит)
+  if (result.error?.status !== 401) return result;
+
+  // 4. 401 на логине — это неверный пароль, обновлять нечего
+  const url = typeof args === 'string' ? args : args.url;
+  if (url.startsWith('/auth/jwt/')) return result;
+
+  if (!mutex.isLocked()) {
+    // 5а. Мы первые: берём замок и обновляем токен
+    const release = await mutex.acquire();
+    try {
+      const refresh = tokens.getRefresh();
+      const refreshResult = refresh
+        ? await rawBaseQuery(
+            { url: '/auth/jwt/refresh/', method: 'POST', body: { refresh } },
+            api,
+            extraOptions,
+          )
+        : null;
+
+      const data = refreshResult?.data as { access: string } | undefined;
+      if (data?.access) {
+        tokens.save(data.access); // новый access
+      } else {
+        tokens.clear(); // refresh нет или он истёк → AuthProvider отправит на /login
+      }
+    } finally {
+      release(); // отпускаем замок ВСЕГДА, даже если что-то упало
+    }
+  } else {
+    // 5б. Токен уже обновляет другой запрос — просто ждём
+    await mutex.waitForUnlock();
+  }
+
+  // 6. Повторяем исходный запрос один раз:
+  //    с новым access или, если refresh не удался, как гость (публичное пройдёт)
+  result = await rawBaseQuery(args, api, extraOptions);
+  return result;
+};
+
+export const baseApi = createApi({
+  reducerPath: 'api',
+  baseQuery: baseQueryWithReauth,
+  tagTypes: ['blog', 'auth'],
+  endpoints: () => ({}),
+});
+```
+
+Разбор по шагам:
+
+1. **`waitForUnlock()` в начале.** Запрос мог стартовать, когда обновление уже идёт. Тогда ждём и отправляем его сразу с новым `access`, без лишнего `401`.
+2. **Шаги 3–4 — ранний выход.** Всё, что не `401`, и `401` от логина возвращаем как есть. Дальше код работает только с «протухшим» токеном.
+3. **5а — первый получивший `401`** берёт замок и меняет `refresh` на новый `access`. Получилось — `tokens.save`. Нет — `tokens.clear()`, и `AuthProvider` услышит событие (8.6).
+4. **`try / finally`.** Если забыть `release()` или запрос упадёт с исключением, замок останется закрытым навсегда, и все запросы приложения будут вечно ждать. `finally` выполняется в любом случае.
+5. **5б — остальные** видят, что замок занят, и ждут. Сами `refresh/` не отправляют.
+6. **Повтор один раз.** Новый `401` после повтора уже не обрабатываем — бесконечного цикла нет.
+7. **Запрос на `/auth/jwt/refresh/` идёт через `rawBaseQuery`**, а не через `baseQueryWithReauth` — иначе обновление само полезло бы обновляться.
+
+Те же три запроса по времени:
+
+```none
+время →
+posts   ──401──🔒 POST refresh/ ──200── 🔓──повтор──200
+me      ───401──── waitForUnlock() ......... ──повтор──200
+groups  ── waitForUnlock() (шаг 1) ......... ──запрос──200   ← стартовал позже, 401 даже не получил
+```
+
+> Можно ещё обновлять токен **заранее**: перед запросом смотреть `exp` через `isTokenExpired(access)` (8.6) и, если истёк, сразу идти на `refresh/`. Так не будет даже одного `401` в Network. Но это оптимизация: схема выше и так работает, а `401` всё равно нужно обрабатывать — токен может быть испорчен или отозван при «живом» `exp`.
+
+### Как проверить
+
+1. **Один запрос.** В Local Storage меняем пару символов в `access` и обновляем «Мои посты». В Network: `my_posts/` → `401`, `refresh/` → `200`, снова `my_posts/` → `200`.
+2. **Несколько запросов.** Снова портим `access` и открываем страницу, где уходит несколько запросов сразу (`/posts`: посты + группы). `401` несколько, а `refresh/` — **один**.
+3. **Refresh истёк.** Портим и `access`, и `refresh`. `refresh/` → `401`, токены удалены, в шапке «Войти», нас перекинуло на `/login`.
+
+---
+
+## 9.6. Проверяем
+
+1. Регистрируемся, на экране «Проверьте почту» не открываем письмо. На `/login` вводим email и пароль — ошибка с подсказкой про активацию и кнопка «Не пришло письмо активации?».
+2. Жмём кнопку — в диалоге уже подставлен email. «Отправить» — в Network `resend_activation/` → `204`, приходит второе письмо.
+3. Открываем ссылку из письма на `localhost` — «Аккаунт активирован», кнопка «Войти». На `/login` — зелёное «Аккаунт активирован».
+4. Входим. В Network сразу после `create/` уходит `me/` → `200`. В Redux DevTools: `api/executeQuery/fulfilled`, в `state.api.queries` появился `authUsersMeRetrieve(undefined)`.
+5. В шапке — аватар с первой буквой имени. Меню: имя, email, «Личный кабинет», «Мои посты», «Выйти».
+6. «Личный кабинет»: карточка с именем, email и ID. Меняем имя → «Сохранить» → `PATCH me/` → `200`, сразу за ним `GET me/` → `200`, «Имя сохранено», буква в шапке поменялась без перезагрузки.
+7. Вводим имя с пробелом — ошибка сервера `400` под полем.
+8. «Безопасность»: неверный текущий пароль → `400`, ошибка под полем, refresh **не** вызывается. Верный → `204`, поля очистились, «Пароль изменён». Выходим и входим с новым паролем.
+9. Портим `access` в Local Storage и обновляем «Мои посты»: `my_posts/` → `401`, `refresh/` → `200`, снова `my_posts/` → `200`.
+10. Портим `access` и открываем `/posts`, где уходит несколько запросов сразу: `401` несколько, а `refresh/` — один.
+11. Портим `refresh` и `access`: `refresh/` → `401`, токены удалены, в шапке снова кнопка «Войти», нас перекинуло на `/login`.
+
+---
+
+## 9.7. Домашнее задание: «Мои посты»
+
+**Задача.** Запросить список своих постов, положить полученные посты в Redux, а после отрендерить на странице «Мои посты».
+
+Требования:
+
+1. Эндпоинт — [`GET /blog/posts/my_posts/`](https://studapi.teachmeskills.by/api/schema/swagger-ui/#/blog/blog_posts_my_posts_list). Работает только с токеном: гостю — `401`.
+2. Свой slice `myPosts`: список постов, общее количество (`count`), статус загрузки и ошибка.
+3. Страница `/my-posts` внутри `ProtectedRoute`, ссылка — в меню пользователя (уже есть в `UserMenu`).
+4. Посты рендерим из Redux через `useAppSelector`, а не из `data` хука.
+5. Состояния: загрузка (`Skeleton`), ошибка (`Alert`), пусто («У вас пока нет постов»), список (`Grid` из карточек MUI).
+6. Со звёздочкой: пагинация через MUI `Pagination` (параметры `limit` и `offset`, как в 7.7).
+
+Подсказки:
+
+- Хук уже сгенерирован: `useBlogPostsMyPostsListQuery({ limit, offset })`. Ответ такой же, как у списка постов: `{ count, next, previous, results }`.
+- Свой запрос в slice писать не нужно: RTK Query сам отправляет запрос и диспатчит экшены. Slice может их «поймать» матчерами (таблица ниже).
+- Своих постов может не быть — создайте пару в Swagger: `POST /blog/posts/` с токеном (Authorize).
+- Проверьте, что после выхода и входа другим пользователем не мелькают чужие посты.
+
+### Как положить ответ RTK Query в свой slice
+
+У каждого эндпоинта есть **матчеры** — функции, которые узнают его экшены:
+
+| Матчер                                      | Когда срабатывает            | `action.payload`         |
+| ------------------------------------------- | ---------------------------- | ------------------------ |
+| `blogApi.endpoints.X.matchPending`          | запрос ушёл                  | —                        |
+| `blogApi.endpoints.X.matchFulfilled`        | пришёл успешный ответ        | данные ответа            |
+| `blogApi.endpoints.X.matchRejected`         | ошибка                       | ошибка сервера           |
+
+Подписываемся на них в `extraReducers` — это reducers для **чужих** экшенов, которые slice не создавал сам:
+
+```ts
+extraReducers: (builder) => {
+  builder.addMatcher(blogApi.endpoints.blogPostsMyPostsList.matchFulfilled, (state, action) => {
+    // action.payload — ответ сервера: { count, next, previous, results }
+  });
+},
+```
+
+### Решение для самопроверки
+
+Сначала попробуйте сами, потом сверяйтесь.
+
+`src/store/myPostsSlice.ts`
+
+```ts
+import { createSlice } from '@reduxjs/toolkit';
+import { blogApi, type PostRead } from './api/blogApi.generated';
+import type { RootState } from './store';
+
+type Status = 'idle' | 'loading' | 'succeeded' | 'failed';
+
+interface MyPostsState {
+  items: PostRead[];
+  count: number;
+  status: Status;
+  error: string | null;
+}
+
+const initialState: MyPostsState = {
+  items: [],
+  count: 0,
+  status: 'idle',
+  error: null,
+};
+
+const { matchPending, matchFulfilled, matchRejected } = blogApi.endpoints.blogPostsMyPostsList;
+
+export const myPostsSlice = createSlice({
+  name: 'myPosts',
+  initialState,
+  reducers: {
+    // после выхода — к начальному состоянию
+    clearMyPosts: () => initialState,
+  },
+  extraReducers: (builder) => {
+    builder
+      .addMatcher(matchPending, (state) => {
+        state.status = 'loading';
+        state.error = null;
+      })
+      .addMatcher(matchFulfilled, (state, action) => {
+        state.status = 'succeeded';
+        state.items = action.payload.results ?? [];
+        state.count = action.payload.count ?? 0;
+      })
+      .addMatcher(matchRejected, (state, action) => {
+        // запрос отменили (ушли со страницы) — это не ошибка
+        if (action.meta.condition) return;
+        state.status = 'failed';
+        state.error = 'Не удалось загрузить посты';
+      });
+  },
+});
+
+export const { clearMyPosts } = myPostsSlice.actions;
+
+export const selectMyPosts = (state: RootState) => state.myPosts.items;
+export const selectMyPostsCount = (state: RootState) => state.myPosts.count;
+export const selectMyPostsStatus = (state: RootState) => state.myPosts.status;
+export const selectMyPostsError = (state: RootState) => state.myPosts.error;
+
+export default myPostsSlice.reducer;
+```
+
+`src/store/store.ts`
+
+```ts
+import myPostsReducer from './myPostsSlice';
+
+reducer: {
+  // ...
+  user: userReducer,
+  myPosts: myPostsReducer,
+  [baseApi.reducerPath]: baseApi.reducer,
+},
+```
+
+Карточка поста — на компонентах MUI:
+
+`src/pages/MyPostsPage/MyPostCard.tsx`
+
+```tsx
+import { Link } from 'react-router';
+import { Card, CardActionArea, CardContent, CardMedia, Chip, Typography } from '@mui/material';
+import type { PostRead } from '../../store/api/blogApi.generated';
+import { PATHS } from '../../paths';
+
+interface MyPostCardProps {
+  post: PostRead;
+}
+
+export const MyPostCard = ({ post }: MyPostCardProps) => (
+  <Card variant="outlined" sx={{ height: '100%' }}>
+    <CardActionArea component={Link} to={PATHS.post(String(post.id))} sx={{ height: '100%' }}>
+      {post.image && <CardMedia component="img" height="160" image={post.image} alt={post.title} />}
+      <CardContent sx={{ display: 'grid', gap: 1 }}>
+        <Chip label={`Урок ${post.lesson_num}`} size="small" sx={{ justifySelf: 'start' }} />
+        <Typography variant="h6">{post.title}</Typography>
+        <Typography variant="body2" color="text.secondary">
+          {post.description}
+        </Typography>
+        {post.date && (
+          <Typography variant="caption" color="text.secondary">
+            {new Date(post.date).toLocaleDateString('ru-RU')}
+          </Typography>
+        )}
+      </CardContent>
+    </CardActionArea>
+  </Card>
+);
+```
+
+`src/pages/MyPostsPage/index.tsx`
+
+```tsx
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
+import { Alert, Box, Button, Grid, Pagination, Skeleton, Typography } from '@mui/material';
+import { useBlogPostsMyPostsListQuery } from '../../store/api/blogApi.generated';
+import { useAppDispatch, useAppSelector } from '../../store/hooks';
+import { useAuth } from '../../context/AuthContext';
+import {
+  clearMyPosts,
+  selectMyPosts,
+  selectMyPostsCount,
+  selectMyPostsError,
+  selectMyPostsStatus,
+} from '../../store/myPostsSlice';
+import { MyPostCard } from './MyPostCard';
+import { PATHS } from '../../paths';
+
+const LIMIT = 6;
+
+export const MyPostsPage = () => {
+  const [page, setPage] = useState(1);
+  const { isAuth } = useAuth();
+  const dispatch = useAppDispatch();
+
+  // 1. Запрашиваем. Результат хука не используем — его поймает myPostsSlice
+  useBlogPostsMyPostsListQuery(
+    { limit: LIMIT, offset: (page - 1) * LIMIT },
+    // всегда идём на сервер: иначе из кэша fulfilled не придёт и slice не обновится
+    { refetchOnMountOrArgChange: true },
+  );
+
+  // 2. Рендерим из Redux
+  const posts = useAppSelector(selectMyPosts);
+  const count = useAppSelector(selectMyPostsCount);
+  const status = useAppSelector(selectMyPostsStatus);
+  const error = useAppSelector(selectMyPostsError);
+
+  // вышли из аккаунта — чужие посты в Redux не оставляем
+  useEffect(() => {
+    if (!isAuth) dispatch(clearMyPosts());
+  }, [isAuth, dispatch]);
+
+  const pagesCount = Math.ceil(count / LIMIT);
+  const isFirstLoad = status === 'idle' || (status === 'loading' && posts.length === 0);
+
+  return (
+    <Box sx={{ display: 'grid', gap: 3, py: 2 }}>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+        <Typography variant="h4">Мои посты</Typography>
+        {count > 0 && <Typography color="text.secondary">Всего: {count}</Typography>}
+      </Box>
+
+      {status === 'failed' && <Alert severity="error">{error}</Alert>}
+
+      {isFirstLoad && (
+        <Grid container spacing={2}>
+          {Array.from({ length: LIMIT }, (_, i) => (
+            <Grid key={i} size={{ xs: 12, sm: 6, md: 4 }}>
+              <Skeleton variant="rounded" height={280} />
+            </Grid>
+          ))}
+        </Grid>
+      )}
+
+      {status === 'succeeded' && posts.length === 0 && (
+        <Box sx={{ display: 'grid', gap: 2, justifyItems: 'start' }}>
+          <Typography>У вас пока нет постов.</Typography>
+          <Button component={Link} to={PATHS.posts()} variant="outlined">
+            Смотреть все посты
+          </Button>
+        </Box>
+      )}
+
+      {posts.length > 0 && (
+        // пока грузится следующая страница, старые карточки полупрозрачные
+        <Grid container spacing={2} sx={{ opacity: status === 'loading' ? 0.5 : 1 }}>
+          {posts.map((post) => (
+            <Grid key={post.id} size={{ xs: 12, sm: 6, md: 4 }}>
+              <MyPostCard post={post} />
+            </Grid>
+          ))}
+        </Grid>
+      )}
+
+      {pagesCount > 1 && (
+        <Pagination
+          count={pagesCount}
+          page={page}
+          onChange={(_, value) => setPage(value)}
+          sx={{ justifySelf: 'center' }}
+        />
+      )}
+    </Box>
+  );
+};
+```
+
+`src/App.tsx`
+
+```tsx
+import { MyPostsPage } from './pages/MyPostsPage';
+
+<Route element={<ProtectedRoute isAllowed={isAuth} />}>
+  {/* ... */}
+  <Route path={PATHS.profile()} element={<ProfilePage />} />
+  <Route path={PATHS.myPosts()} element={<MyPostsPage />} />
+</Route>
+```
+
+Что здесь важно:
+
+1. **Хук только запускает запрос.** Мы не берём из него `data`: ответ ловит `matchFulfilled` в slice, а страница читает Redux селекторами. Так и требует задание.
+2. **`action.meta.condition`** — RTK Query отменил запрос сам, потому что такой уже есть в кэше или он не нужен. Это не ошибка, статус не трогаем.
+3. **`refetchOnMountOrArgChange: true` обязателен.** Без него: открыли страницу 2, вернулись на 1 — она ещё в кэше, RTK Query на сервер не идёт и `fulfilled` **не диспатчит**. Slice так и держит посты страницы 2. С этой настройкой каждый заход и каждая смена страницы — новый запрос и новый `fulfilled`.
+4. **`Grid size={{ xs: 12, sm: 6, md: 4 }}`** — на телефоне одна колонка, на планшете две, на компьютере три.
+5. **`clearMyPosts` после выхода.** `resetApiState()` чистит только кэш RTK Query, а наш slice — обычный, его чистим сами. Можно сделать это и в `UserMenu` в `handleLogout`.
+6. **Рефреш работает сам.** Запрос идёт через `baseQueryWithReauth`: на `401` токен обновится, и запрос повторится (9.5).
+
+### Вариант через createAsyncThunk
+
+Если хочется запрос внутри Redux, без хука на странице, — `createAsyncThunk`. Чтобы не потерять обновление токена, thunk вызывает эндпоинт RTK Query через `initiate`, а не `fetch` напрямую:
+
+`src/store/myPostsSlice.ts`
+
+```ts
+import { createAsyncThunk } from '@reduxjs/toolkit';
+
+// thunk — функция, которую можно dispatch-ить; внутри любой async-код
+export const fetchMyPosts = createAsyncThunk(
+  'myPosts/fetch',
+  async (params: { limit: number; offset: number }, { dispatch, rejectWithValue }) => {
+    // subscribe: false — данные нужны один раз, в кэше их не держим
+    const request = dispatch(
+      blogApi.endpoints.blogPostsMyPostsList.initiate(params, { subscribe: false, forceRefetch: true }),
+    );
+    try {
+      return await request.unwrap(); // через baseQueryWithReauth → refresh сработает
+    } catch {
+      return rejectWithValue('Не удалось загрузить посты');
+    }
+  },
+);
+
+// в extraReducers вместо матчеров:
+builder
+  .addCase(fetchMyPosts.pending, (state) => { state.status = 'loading'; })
+  .addCase(fetchMyPosts.fulfilled, (state, action) => {
+    state.status = 'succeeded';
+    state.items = action.payload.results ?? [];
+    state.count = action.payload.count ?? 0;
+  })
+  .addCase(fetchMyPosts.rejected, (state, action) => {
+    state.status = 'failed';
+    state.error = action.payload as string;
+  });
+```
+
+На странице: `useEffect(() => { dispatch(fetchMyPosts({ limit: LIMIT, offset })) }, [dispatch, offset])`. Оба варианта засчитываются — главное, что посты лежат в slice и рендерятся из него.
+
+---
+
+## 9.8. Итоговая структура
+
+```
+package.json                        # + async-mutex
+src/
+├── shared/
+│   ├── jwt.ts                      # decodeJwt, isTokenExpired (8.6)
+│   ├── tokens.ts                   # save(access, refresh?) / clear (8.6)
+│   └── serverErrors.ts             # getServerErrors, getFieldError — ошибки 400 по полям
+├── hooks/
+│   └── useCurrentUser.ts           # useAuthUsersMeRetrieveQuery со skip: !isAuth
+├── store/
+│   ├── api/baseApi.ts              # 401 → refresh под mutex → повтор; tagTypes: blog, auth
+│   ├── myPostsSlice.ts             # домашка: items, count, status, error
+│   └── store.ts                    # + myPosts
+├── components/
+│   ├── ResendActivationDialog/     # Dialog: письмо активации ещё раз
+│   └── Header/
+│       ├── IsAuthToggle.tsx        # гость — «Войти», вошёл — UserMenu
+│       └── UserMenu.tsx            # Avatar + Menu: кабинет, мои посты, выйти
+└── pages/
+    ├── ActivatePage/               # успех → /login со state.activated
+    ├── LoginPage/                  # «Аккаунт активирован», подсказка и диалог при 401
+    ├── ProfilePage/
+    │   ├── index.tsx               # Tabs: Профиль / Безопасность
+    │   ├── ProfileInfo.tsx         # PATCH /auth/users/me/ — смена имени
+    │   └── ChangePasswordForm.tsx  # Formik, POST /auth/users/set_password/
+    └── MyPostsPage/                # домашка: Grid карточек из Redux + Pagination
+```
+
+---
+
+## 9.9. Частые ошибки
+
+- **Ждём от сервера «аккаунт не активирован»** — на вход неактивный аккаунт получает тот же `401`, что и неверный пароль. Текст ошибки называет обе причины, рядом — «Не пришло письмо?».
+- **Пишем «Письмо отправлено на этот email»** — сервер может ответить `204` и на несуществующий email. Пишем «если такой аккаунт есть».
+- **Не вызываем `reset()` у mutation** — при повторном открытии диалога или формы висит старый `isSuccess` или ошибка.
+- **Запрашиваем `/auth/users/me/` без `skip`** — гость получает `401`, а `baseApi` пытается обновить несуществующий токен.
+- **Ждём, что `resetApiState()` очистит свои slices** — он чистит только кэш RTK Query. `myPosts` чистим сами.
+- **Заводим slice для пользователя** — ответ `/me/` уже в Redux, в кэше RTK Query. Второй экземпляр тех же данных придётся синхронизировать руками: после `PATCH`, после выхода.
+- **`useState(user.username)` до загрузки пользователя** — начальное значение запомнится пустым. Рендерим форму, когда `user` уже есть, и даём `key={user.id}`.
+- **`setStatus` перед `resetForm()`** — `resetForm` сотрёт сообщение. Передаём его сразу: `resetForm({ status })`.
+- **Ловим неверный текущий пароль как `401`** — это `400` по полю `current_password`, токен ни при чём.
+- **`MenuItem` с `onClick={() => navigate(...)}`** вместо `component={Link}` — пропадает Ctrl+клик и «открыть в новой вкладке».
+- **Каждый запрос обновляет токен сам** — три `401` дают три `refresh/`, а при ротации refresh второй из них разлогинит пользователя. Обновляет один, остальные ждут mutex.
+- **`release()` не в `finally`** — если запрос обновления упал с исключением, замок не отпустят, и все запросы приложения повиснут навсегда.
+- **Нет `waitForUnlock()` в начале** — запрос, стартовавший во время обновления, уходит со старым токеном и получает лишний `401`.
+- **Refresh через `baseQueryWithReauth`** — запрос обновления сам пытается обновляться. Отправляем его через `rawBaseQuery`.
+- **Повторяем запрос в цикле** — повтор строго один раз, второй `401` возвращаем как есть.
+- **`new Mutex()` внутри функции** — у каждого запроса будет свой замок, и он ничего не защитит. Замок один, на уровне модуля.
+- **Не добавили `'auth'` в `tagTypes`** — сгенерированные эндпоинты `/me/` используют этот тег: TypeScript ругается, а после `PATCH /me/` шапка показывает старое имя.
+- **Берём посты из `data` хука в домашке** — задание просит рендерить из Redux: `useAppSelector(selectMyPosts)`.
+- **Slice из матчеров без `refetchOnMountOrArgChange`** — данные из кэша не дают `fulfilled`, и при возврате на прошлую страницу в slice остаются посты другой страницы.
+- **`matchRejected` без проверки `meta.condition`** — отменённый RTK Query запрос превращается в «Не удалось загрузить посты».
+- **`/my-posts` вне `ProtectedRoute`** — гость видит пустую страницу и `401` в консоли вместо перехода на вход.
