@@ -4,6 +4,9 @@ import { useAppDispatch, useAppSelector } from "../../store/hooks";
 import { dislikePostById, likePostById, selectCountDisLikesOfPost, selectCountLikesOfPost } from "../../store/postsSlice";
 import { DeleteButton } from "./DeleteButton";
 import type { PostRead } from "../../store/api/blogApi.generated";
+import { useAuth } from "../../context/AuthContext";
+import { useNavigate } from "react-router";
+import { PATHS } from "../../paths";
 
 interface CardFooterProps {
   post: PostRead,
@@ -36,6 +39,15 @@ const useDislikePost = (postId: number): [number, () => void] => {
 const CardFooter = ({ post, onShow }: CardFooterProps) => {
   const [likes, increment] = useLikePost(post.id)
   const [dislikes, decrement] = useDislikePost(post.id)
+  const { isAuth } = useAuth()
+
+  const navigate = useNavigate();
+
+  const onClickEdit = () => {
+    navigate(PATHS.editPost(String(post.id)))
+  }
+
+
 
   return (
     <Box sx={{'display': 'flex', justifyContent:'space-between'}}>
@@ -44,6 +56,7 @@ const CardFooter = ({ post, onShow }: CardFooterProps) => {
         <Button onClick={decrement}>Dislike {dislikes > 0 && dislikes}</Button>
       </div>
       <div>
+        {isAuth && <Button onClick={onClickEdit}>Edit</Button>}
         <Button>saved</Button>
         <Button onClick={onShow}>show</Button>
         <DeleteButton postId={post.id} />

@@ -11,6 +11,8 @@ import { useAuth } from './context/AuthContext';
 import { ActivatePage } from './pages/ActivatePage';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
+import { AddPostPage } from './pages/AddPostPage';
+import { EditPostPage } from './pages/EditPostPage';
 
 function App() {
   const { isAuth } = useAuth()
@@ -26,6 +28,9 @@ function App() {
         <Route element={<ProtectedRoute isAllowed={isAuth} />}>
           <Route path={PATHS.posts()} element={<PostsPage />} />
           <Route path={PATHS.post(':id')} element={<PostPage />} />
+
+          <Route path={PATHS.addPost()} element={<AddPostPage />} />
+          <Route path={PATHS.editPost(':id')} element={<EditPostPage />} />
         </Route>
 
         <Route element={<ProtectedRoute isAllowed={isAuth  &&  hasViewCard} />}>

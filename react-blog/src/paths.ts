@@ -6,6 +6,9 @@ export const PATHS = {
   card: (id: string) => buildQs(`/cards/${id}`),
   posts: () => '/posts',
   post: (id: string) => buildQs(`/posts/${id}`),
+  addPost: () => '/posts/new',
+  editPost: (id: string) => `/posts/${id}/edit`,
+  
   notFound: () => '/not-found',
   activate: (uid: string, token: string) => `/activate/${uid}/${token}`,
 
