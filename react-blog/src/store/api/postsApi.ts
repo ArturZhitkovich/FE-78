@@ -1,5 +1,5 @@
 import { baseApi } from './baseApi';
-import type { Post } from './blogApi.generated';
+import type { Post, PostRead } from './blogApi.generated';
 
 interface UpdatePostArgs {
   id: number | string
@@ -9,7 +9,7 @@ interface UpdatePostArgs {
 // Только то, что генератор не умеет: отправка файла через FormData
 export const postsApi = baseApi.injectEndpoints({
   endpoints: (build) => ({
-    createPost: build.mutation<Post, FormData>({
+    createPost: build.mutation<PostRead, FormData>({
       query: (formData) => ({ url: '/blog/posts/', method: 'POST', body: formData }),
       invalidatesTags: ['blog'],
     }),

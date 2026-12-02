@@ -1,5 +1,5 @@
 import { Alert, AlertTitle, Box, Skeleton, Typography } from "@mui/material"
-import { PostForm } from "../../components/PostForm"
+import { PostForm, type PostFormValues } from "../../components/PostForm"
 import {  useAuthUsersMeRetrieveQuery, useBlogPostsRetrieveQuery, type PostRead } from "../../store/api/blogApi.generated"
 import { useNavigate, useParams } from "react-router"
 import { useUpdatePostMutation } from "../../store/api/postsApi"
@@ -14,16 +14,23 @@ export const EditPostPage = () => {
   const [updatePost, { error: updateError, isLoading: isMutationLoading }] = useUpdatePostMutation()
   const navigate = useNavigate()
 
-  const onSubmit = async (values: PostRead) => {
-    const { id, image, ...patchedPostRequest } = values;
+  const onSubmit = async (values: PostFormValues) => {
+    if (!post) return;
+    const { id } = post;
+    const { image, ...patchedPostRequest } = values;
 
     const formData = new FormData()
 
     Object.entries(patchedPostRequest).forEach(([key, value]) => {
-      if (value !== undefined && value !== null && value !== post[key]) {
+      if (value !== undefined && value !== null && value !== post[key as keyof PostRead]) {
         formData.append(key, String(value))
       }
     })
+
+    if (image instanceof File) {
+      // formData.append('image', image);
+    }
+
 
     try {
       await updatePost({id, formData }).unwrap()
@@ -41,7 +48,8 @@ export const EditPostPage = () => {
 
       {isLoading && <Skeleton variant="rounded" height={400} />}
       {isLoadingError && <Alert severity="error">Не удалось загрузить пост</Alert>}
-      {updateError && <Alert severity="error">
+      {updateError && 
+        <Alert severity="error">
          <AlertTitle>Не удалось обновить пост</AlertTitle>
           {"data" in updateError ? JSON.stringify((updateError.data as { detail?: unknown } | undefined)?.detail) : "Ошибка сети"}
         </Alert>}
