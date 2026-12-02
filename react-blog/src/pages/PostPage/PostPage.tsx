@@ -12,7 +12,7 @@ export const PostPage = () => {
    <>
     {isLoading ? <Skeleton height={300} width={600} /> : (
       <Box sx={{display: 'flex', flexDirection: 'column', gap: 2}}>
-        <Card key={post.id} postData={post} variant='search' />
+        <Card key={post.id} postData={post} />
       </Box>
     )}
    </>

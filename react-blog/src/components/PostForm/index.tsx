@@ -7,6 +7,7 @@ import { FormikTextField } from '../../shared/FormikFields/FormikTextField';
 interface PostForm {
   post: PostRead;
   onSubmit: (values: PostRead) => void
+  disabledSubmit?: boolean
 }
 
 const validationSchema = Yup.object({
@@ -27,7 +28,7 @@ const validationSchema = Yup.object({
 
 
 
-export const PostForm = ({ post, onSubmit }: PostForm) => {
+export const PostForm = ({ post, onSubmit, disabledSubmit = false }: PostForm) => {
   const formik = useFormik<PostRead>({
     initialValues: {
       id: post.id,
@@ -76,7 +77,7 @@ export const PostForm = ({ post, onSubmit }: PostForm) => {
           />
           <Box sx={{ display: 'flex', gap: 2, justifyContent: 'flex-end' }}>
             <Button type='reset' onClick={formik.handleReset} >Сбросить</Button>
-            <Button variant="contained" type="submit">
+            <Button variant="contained" type="submit" disabled={disabledSubmit}>
               Сохранить
             </Button>
           </Box>

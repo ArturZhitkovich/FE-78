@@ -1,27 +1,53 @@
-import { Box, Skeleton, Typography } from "@mui/material"
+import { Alert, AlertTitle, Box, Skeleton, Typography } from "@mui/material"
 import { PostForm } from "../../components/PostForm"
-import { useBlogPostsPartialUpdateMutation, useBlogPostsRetrieveQuery, useBlogPostsUpdateMutation, type PostRead } from "../../store/api/blogApi.generated"
-import { useParams } from "react-router"
+import {  useAuthUsersMeRetrieveQuery, useBlogPostsRetrieveQuery, type PostRead } from "../../store/api/blogApi.generated"
+import { useNavigate, useParams } from "react-router"
+import { useUpdatePostMutation } from "../../store/api/postsApi"
+import { PATHS } from "../../paths"
 
 export const EditPostPage = () => {
   const { id }  = useParams()
-  const {data: post, isLoading} = useBlogPostsRetrieveQuery({ id: Number(id) })   
-  const [mutation] = useBlogPostsPartialUpdateMutation()
+  const { data: me } = useAuthUsersMeRetrieveQuery()
 
-  const onSubmit = async (post: PostRead) => {
-     alert(JSON.stringify(post, null, 2));
-    const { id, image, ...patchedPostRequest } = post;
-    
-     await mutation({id, patchedPostRequest })
+
+  const {data: post, isLoading, error: isLoadingError} = useBlogPostsRetrieveQuery({ id: Number(id) })   
+  const [updatePost, { error: updateError, isLoading: isMutationLoading }] = useUpdatePostMutation()
+  const navigate = useNavigate()
+
+  const onSubmit = async (values: PostRead) => {
+    const { id, image, ...patchedPostRequest } = values;
+
+    const formData = new FormData()
+
+    Object.entries(patchedPostRequest).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && value !== post[key]) {
+        formData.append(key, String(value))
+      }
+    })
+
+    try {
+      await updatePost({id, formData }).unwrap()
+      navigate(PATHS.post(String(id)))
+    } catch (error){
+      console.error(error)
+    }
   }
+
+  const disabledSubmit = post?.author !== me?.id || isMutationLoading;
 
   return (
     <Box sx={{display: 'flex', flexDirection: 'column', gap: 2}} >
       <Typography variant="h3">Edit post</Typography>
 
-      {isLoading && <Skeleton height={400} />}
+      {isLoading && <Skeleton variant="rounded" height={400} />}
+      {isLoadingError && <Alert severity="error">Не удалось загрузить пост</Alert>}
+      {updateError && <Alert severity="error">
+         <AlertTitle>Не удалось обновить пост</AlertTitle>
+          {"data" in updateError ? JSON.stringify((updateError.data as { detail?: unknown } | undefined)?.detail) : "Ошибка сети"}
+        </Alert>}
 
-      {post &&  <PostForm post={post} onSubmit={onSubmit} />}
+
+      {post &&  <PostForm post={post} onSubmit={onSubmit} disabledSubmit={disabledSubmit}  />}
     </Box>
   )
 }
