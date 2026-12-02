@@ -636,6 +636,18 @@ details.solution[open] > summary { border-bottom: 1px solid var(--line); margin-
       <li><a href="#b-structure"><span>9.8</span>Структура</a></li>
       <li><a href="#b-mistakes"><span>9.9</span>Частые ошибки</a></li>
     </ol>
+    <p class="toc-group">Глава 10 · Создание поста</p>
+    <ol>
+      <li><a href="#c-intro"><span>10.1</span>Что делаем</a></li>
+      <li><a href="#c-formdata"><span>10.2</span>Файл и FormData</a></li>
+      <li><a href="#c-validation"><span>10.3</span>Валидация</a></li>
+      <li><a href="#c-library"><span>10.4</span>react-images-uploading</a></li>
+      <li><a href="#c-upload"><span>10.5</span>Компонент ImageUpload</a></li>
+      <li><a href="#c-page"><span>10.6</span>Страница «Новый пост»</a></li>
+      <li><a href="#c-check"><span>10.7</span>Проверяем</a></li>
+      <li><a href="#c-structure"><span>10.8</span>Структура</a></li>
+      <li><a href="#c-mistakes"><span>10.9</span>Частые ошибки</a></li>
+    </ol>
   </nav>
 
   <main>
@@ -6018,6 +6030,700 @@ src/
         <li><b>Slice из матчеров без <code>refetchOnMountOrArgChange</code></b>Данные из кэша не дают <code>fulfilled</code>, и при возврате на прошлую страницу в slice остаются посты другой страницы.</li>
         <li><b><code>matchRejected</code> без проверки <code>meta.condition</code></b>Отменённый RTK Query запрос превращается в «Не удалось загрузить посты».</li>
         <li><b><code>/my-posts</code> вне <code>ProtectedRoute</code></b>Гость видит пустую страницу и <code>401</code> в консоли вместо перехода на вход.</li>
+      </ul>
+    </section>
+    <header class="chapter" id="ch10">
+      <p class="eyebrow">Глава 10</p>
+      <h2 class="chapter-title">Создание поста: загрузка файлов, валидация, Formik</h2>
+      <p>Пользователь создаёт свой пост: заполняет форму, выбирает картинку, видит её до отправки, может заменить или повернуть. Разбираем <code>multipart/form-data</code> и <code>FormData</code>, пишем самостоятельный компонент <code>ImageUpload</code> на <code>react-images-uploading</code>, проверяем поля в браузере через Formik и показываем ошибки сервера под полями.</p>
+    </header>
+    <section id="c-intro">
+      <div class="step-head"><span class="step-num">10.1</span><h2>Что делаем в уроке</h2></div>
+      <p>До сих пор мы только читали посты. Теперь пользователь создаёт свой: заполняет форму, выбирает картинку, видит её до отправки, может заменить или повернуть, и только потом публикует.</p>
+      <div class="code"><div class="code-head"><span class="file">Схема</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">/posts/new     форма: тема, номер урока, описание, текст, картинка
+      ↓
+validate()     проверки в браузере — ошибки под полями, запрос не уходит
+      ↓
+FormData       поля + файл → multipart/form-data
+      ↓
+POST /blog/posts/  ───→  400 { title: ['...'] }  → ошибки сервера под полями
+                   ───→  успех                    → страница нового поста</code></pre></div>
+      <p>Эндпоинт: <a href="https://studapi.teachmeskills.by/api/schema/swagger-ui/#/blog/blog_posts_create" target="_blank" rel="noopener"><code>POST /blog/posts/</code></a>. Работает только с токеном. Тело — <code>multipart/form-data</code>, все поля обязательные:</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Поле</th><th>Тип</th><th>Ограничение сервера (схема <code>CreatePostRequest</code>)</th></tr></thead>
+        <tbody>
+          <tr><td><code>title</code></td><td>строка</td><td>не длиннее 250 символов</td></tr>
+          <tr><td><code>lesson_num</code></td><td>целое число</td><td>—</td></tr>
+          <tr><td><code>description</code></td><td>строка</td><td>не короче 50 символов</td></tr>
+          <tr><td><code>text</code></td><td>строка</td><td>не короче 200 символов</td></tr>
+          <tr><td><code>image</code></td><td>файл</td><td>обязательно, должна быть картинка</td></tr>
+        </tbody>
+      </table></div>
+      <div class="note"><span class="note-label">Подсказка</span><p>Ограничения смотрим в Swagger: внизу страницы раскрываем <b>Schemas → CreatePostRequest</b>. Там <code>maxLength</code>, <code>minLength</code> и <code>required</code> — ровно то, что сервер проверит. Наша клиентская валидация повторяет эти правила.</p></div>
+      <p>План:</p>
+      <ol class="rules">
+        <li>Разобраться, как файл уезжает на сервер.</li>
+        <li>Самостоятельный компонент <code>ImageUpload</code> на библиотеке <code>react-images-uploading</code>: превью, замена, поворот, удаление, проверки.</li>
+        <li>Страница «Новый пост» на Formik: проверки в браузере, отправка <code>FormData</code>, ошибки сервера под полями.</li>
+        <li>Маршрут и пункт меню.</li>
+      </ol>
+    </section>
+    <section id="c-formdata">
+      <div class="step-head"><span class="step-num">10.2</span><h2>Как файл попадает на сервер</h2></div>
+      <p>В главе 7 мы уже отправляли <code>FormData</code>. Вспомним, почему не JSON:</p>
+      <ul>
+        <li>JSON — это текст. Файл в нём можно передать только строкой base64: он станет на треть больше, и сервер должен уметь его разбирать. Наш сервер не умеет.</li>
+        <li><code>multipart/form-data</code> — формат, в котором браузер отправляет обычную HTML-форму с <code>&lt;input type="file"&gt;</code>. Тело делится на части: каждая — одно поле, файл едет как есть, в байтах.</li>
+      </ul>
+      <div class="code"><div class="code-head"><span class="file">HTTP-запрос</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">POST /blog/posts/
+Content-Type: multipart/form-data; boundary=----WebKitFormBoundaryAbc
+
+------WebKitFormBoundaryAbc
+Content-Disposition: form-data; name="title"
+
+Formik и загрузка файлов
+------WebKitFormBoundaryAbc
+Content-Disposition: form-data; name="image"; filename="cover.jpg"
+Content-Type: image/jpeg
+
+&lt;байты картинки&gt;
+------WebKitFormBoundaryAbc--</code></pre></div>
+      <p><code>boundary</code> — разделитель частей. Его придумывает браузер, поэтому <code>Content-Type</code> для <code>FormData</code> <b>руками не ставим</b> (7.1).</p>
+      <p>Что за объекты участвуют:</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Объект</th><th>Что это</th></tr></thead>
+        <tbody>
+          <tr><td><code>File</code></td><td>файл, который выбрал пользователь: <code>name</code>, <code>size</code> (байты), <code>type</code> (<code>image/png</code>)</td></tr>
+          <tr><td><code>Blob</code></td><td>«кусок байтов» без имени. <code>File</code> — это <code>Blob</code> с именем. В Swagger поле <code>image</code> описано как <code>Blob</code></td></tr>
+          <tr><td><code>FormData</code></td><td>тело запроса: <code>formData.append('image', file)</code>. Числа и строки превращаются в строки</td></tr>
+          <tr><td><code>dataURL</code></td><td>файл, записанный строкой <code>data:image/png;base64,...</code> — годится для <code>&lt;img src&gt;</code></td></tr>
+          <tr><td><code>URL.createObjectURL(file)</code></td><td>короткая временная ссылка <code>blob:http://localhost...</code> на файл в памяти. Её нужно освобождать <code>URL.revokeObjectURL</code></td></tr>
+        </tbody>
+      </table></div>
+      <p>Эндпоинт для <code>FormData</code> у нас уже есть — рукописный <code>createPost</code> (6.10). Одна правка: генерированный тип <code>Post</code> описывает <b>тело запроса</b> и не содержит <code>id</code>. Ответ сервера — это <code>PostRead</code>. А <code>| null</code> — потому что Swagger обещает <code>204</code> (ответ без тела), и тогда <code>fetchBaseQuery</code> вернёт <code>null</code>:</p>
+      <div class="code"><div class="code-head"><span class="file">src/store/api/postsApi.ts</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-ts">import { baseApi } from './baseApi';
+import type { PostRead } from './blogApi.generated';
+
+// Только то, что генератор не умеет: отправка файла через FormData
+export const postsApi = baseApi.injectEndpoints({
+  endpoints: (build) =&gt; ({
+    createPost: build.mutation&lt;PostRead | null, FormData&gt;({
+      query: (formData) =&gt; ({ url: '/blog/posts/', method: 'POST', body: formData }),
+      invalidatesTags: ['blog'],
+    }),
+  }),
+});
+
+export const { useCreatePostMutation } = postsApi;</code></pre></div>
+      <div class="note"><span class="note-label">Подсказка</span><p>Проверить, что ушло на сервер: DevTools → Network → запрос <code>posts/</code> → вкладка <b>Payload</b>. Там видно каждое поле и <code>image: (binary)</code>.</p></div>
+    </section>
+    <section id="c-validation">
+      <div class="step-head"><span class="step-num">10.3</span><h2>Валидация: в браузере и на сервере</h2></div>
+      <p>Проверять нужно в обоих местах, и у каждого своя роль:</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Где</th><th>Зачем</th><th>Что проверяем</th></tr></thead>
+        <tbody>
+          <tr><td>В браузере</td><td>быстро и удобно: ошибка сразу под полем, запрос не уходит зря</td><td>обязательность, длина, формат и размер файла, число</td></tr>
+          <tr><td>На сервере</td><td>защита: браузерные проверки легко обойти (DevTools, Postman, curl)</td><td>всё то же самое + то, что знает только сервер</td></tr>
+        </tbody>
+      </table></div>
+      <p>Клиентская валидация — <b>для удобства</b>, серверная — <b>для надёжности</b>. Поэтому даже с идеальной проверкой в браузере ошибки сервера всё равно показываем: правила могли поменяться, файл мог оказаться битым, а у сервера может быть свой лимит размера запроса.</p>
+      <p>Ошибка <code>400</code> от сервера приходит в знакомом виде (8.7):</p>
+      <div class="code"><div class="code-head"><span class="file">JSON</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-json">{
+  "text": ["Ensure this field has at least 200 characters."],
+  "image": ["Upload a valid image. The file you uploaded was either not an image or a corrupted image."]
+}</code></pre></div>
+      <p>Для её разбора используем <code>getServerErrors</code> из <code>src/shared/serverErrors.ts</code> (9.4).</p>
+      <p>Что показываем пользователю:</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Ситуация</th><th>Где показываем</th></tr></thead>
+        <tbody>
+          <tr><td>Ошибка <code>validate</code> (браузер)</td><td>под полем, когда поле уже трогали (<code>touched</code>)</td></tr>
+          <tr><td><code>400</code> с ошибкой поля</td><td>под тем же полем — <code>setErrors</code></td></tr>
+          <tr><td><code>400</code> с <code>non_field_errors</code> / <code>detail</code></td><td>общий <code>Alert</code> над кнопкой — <code>setStatus</code></td></tr>
+          <tr><td><code>413</code>, <code>500</code>, нет сети</td><td>общий <code>Alert</code> с понятным текстом</td></tr>
+          <tr><td>Подсказка, когда ошибки нет</td><td><code>helperText</code>: счётчик символов, допустимые форматы</td></tr>
+        </tbody>
+      </table></div>
+    </section>
+    <section id="c-library">
+      <div class="step-head"><span class="step-num">10.4</span><h2>Библиотека react-images-uploading</h2></div>
+      <p>Можно обойтись обычным <code>&lt;input type="file"&gt;</code>, но тогда превью, перетаскивание, замену и проверку формата пишем сами. <a href="https://github.com/vutoan266/react-images-uploading" target="_blank" rel="noopener">react-images-uploading</a> делает это и при этом <b>ничего не рисует сама</b> — разметка полностью наша. Удобно с MUI.</p>
+      <div class="code"><div class="code-head"><span class="file">Терминал</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-bash">npm install react-images-uploading</code></pre></div>
+      <p>Библиотека работает через <b>render prop</b>: вместо обычных <code>children</code> передаём функцию. Библиотека вызывает её и отдаёт всё нужное, а мы возвращаем разметку:</p>
+      <div class="code"><div class="code-head"><span class="file">Пример</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-tsx">&lt;ImageUploading value={images} onChange={setImages}&gt;
+  {({ imageList, onImageUpload, dragProps }) =&gt; (
+    &lt;div&gt;
+      &lt;button type="button" onClick={onImageUpload} {...dragProps}&gt;Выбрать&lt;/button&gt;
+      {imageList.map((image, i) =&gt; &lt;img key={i} src={image.dataURL} /&gt;)}
+    &lt;/div&gt;
+  )}
+&lt;/ImageUploading&gt;</code></pre></div>
+      <p>Внутри она держит скрытый <code>&lt;input type="file"&gt;</code>, читает файл и отдаёт в <code>onChange</code> массив объектов <code>{ file, dataURL }</code>: <code>file</code> отправим на сервер, <code>dataURL</code> покажем в <code>&lt;img&gt;</code>.</p>
+      <p>Пропсы <code>ImageUploading</code>:</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Проп</th><th>Зачем</th></tr></thead>
+        <tbody>
+          <tr><td><code>value</code></td><td>массив картинок <code>{ file, dataURL }[]</code> — что показываем сейчас</td></tr>
+          <tr><td><code>onChange(list)</code></td><td>новый массив после выбора, замены или удаления</td></tr>
+          <tr><td><code>multiple</code></td><td>несколько картинок. Нам нужна одна — не включаем</td></tr>
+          <tr><td><code>acceptType</code></td><td>разрешённые <b>расширения</b>: <code>['jpg', 'png']</code> (проверяется по имени файла)</td></tr>
+          <tr><td><code>maxFileSize</code></td><td>максимальный размер <b>в байтах</b>: <code>5 * 1024 * 1024</code> — 5 МБ</td></tr>
+          <tr><td><code>resolutionType</code> + <code>resolutionWidth</code> + <code>resolutionHeight</code></td><td>проверка размеров в пикселях: <code>'more'</code> — не меньше, <code>'less'</code> — не больше, <code>'absolute'</code> — ровно, <code>'ratio'</code> — пропорции</td></tr>
+          <tr><td><code>onError(errors)</code></td><td>вызывается, когда файл не прошёл проверку</td></tr>
+        </tbody>
+      </table></div>
+      <p>Что получает функция-children:</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Значение</th><th>Зачем</th></tr></thead>
+        <tbody>
+          <tr><td><code>imageList</code></td><td>то же, что <code>value</code></td></tr>
+          <tr><td><code>onImageUpload()</code></td><td>открыть окно выбора файла</td></tr>
+          <tr><td><code>onImageUpdate(index)</code></td><td>выбрать файл <b>вместо</b> картинки с этим индексом — «Заменить»</td></tr>
+          <tr><td><code>onImageRemove(index)</code></td><td>удалить картинку</td></tr>
+          <tr><td><code>isDragging</code></td><td>файл тащат над зоной — подсветим её</td></tr>
+          <tr><td><code>dragProps</code></td><td>обработчики drag &amp; drop — раскладываем на элемент-зону</td></tr>
+          <tr><td><code>errors</code></td><td>флаги проверок: <code>{ acceptType, maxFileSize, resolution, maxNumber }</code></td></tr>
+        </tbody>
+      </table></div>
+      <p>Если файл не прошёл проверку, <code>onChange</code> <b>не вызывается</b>: в форму плохой файл не попадёт, а в <code>errors</code> появится флаг.</p>
+    </section>
+    <section id="c-upload">
+      <div class="step-head"><span class="step-num">10.5</span><h2>Компонент ImageUpload</h2></div>
+      <p>Требования к компоненту:</p>
+      <ul>
+        <li><b>самостоятельный</b> — ничего не знает о Formik, постах и сервере. Его можно поставить в форму редактирования поста, аватара, чего угодно;</li>
+        <li>превью до отправки;</li>
+        <li>редактирование до отправки: заменить и повернуть;</li>
+        <li>проверки формата, размера и разрешения;</li>
+        <li>показывает ошибку, которую передали снаружи (Formik или сервер).</li>
+      </ul>
+      <p>Поэтому интерфейс у него как у обычного поля ввода — <code>value</code> + <code>onChange</code>, только значение не строка, а <code>File | null</code>:</p>
+      <div class="code"><div class="code-head"><span class="file">Пример</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-tsx">&lt;ImageUpload value={file} onChange={setFile} error="Добавьте картинку" /&gt;</code></pre></div>
+      <h3>Поворот картинки: canvas</h3>
+      <p>Библиотека умеет заменить картинку, но не изменить её. Поворот сделаем сами через <code>&lt;canvas&gt;</code>: рисуем картинку повёрнутой и сохраняем результат в новый <code>File</code>. На сервер уедет уже повёрнутая картинка.</p>
+      <div class="code"><div class="code-head"><span class="file">src/shared/rotateImage.ts</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-ts">import type { ImageType } from 'react-images-uploading';
+
+// Поворачивает картинку на 90° по часовой стрелке.
+// Возвращает новый File (его отправим на сервер) и dataURL (его покажем в превью).
+export const rotateImage = (file: File): Promise&lt;ImageType&gt; =&gt;
+  new Promise((resolve, reject) =&gt; {
+    const url = URL.createObjectURL(file); // временная ссылка на файл в памяти
+    const img = new Image();
+
+    img.onload = () =&gt; {
+      URL.revokeObjectURL(url); // картинка загружена — ссылка больше не нужна
+
+      // после поворота ширина и высота меняются местами
+      const canvas = document.createElement('canvas');
+      canvas.width = img.naturalHeight;
+      canvas.height = img.naturalWidth;
+
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return reject(new Error('Canvas не поддерживается'));
+
+      // переносим начало координат в центр, поворачиваем, рисуем картинку вокруг центра
+      ctx.translate(canvas.width / 2, canvas.height / 2);
+      ctx.rotate(Math.PI / 2);
+      ctx.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2);
+
+      // сохраняем в том же формате и с тем же именем
+      canvas.toBlob(
+        (blob) =&gt; {
+          if (!blob) return reject(new Error('Не удалось сохранить картинку'));
+          resolve({
+            file: new File([blob], file.name, { type: file.type }),
+            dataURL: canvas.toDataURL(file.type),
+          });
+        },
+        file.type,
+        0.92, // качество для jpeg/webp
+      );
+    };
+
+    img.onerror = () =&gt; {
+      URL.revokeObjectURL(url);
+      reject(new Error('Не удалось прочитать картинку'));
+    };
+
+    img.src = url;
+  });</code></pre></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Что</th><th>Зачем</th></tr></thead>
+        <tbody>
+          <tr><td><code>new Image()</code> + <code>img.src = url</code></td><td>загружаем файл как картинку, чтобы узнать размеры и нарисовать</td></tr>
+          <tr><td><code>canvas.width = img.naturalHeight</code></td><td>после поворота на 90° ширина и высота меняются местами</td></tr>
+          <tr><td><code>translate</code> → <code>rotate</code> → <code>drawImage</code></td><td>поворачиваем вокруг центра, а не вокруг левого верхнего угла</td></tr>
+          <tr><td><code>canvas.toBlob(cb, type, quality)</code></td><td>содержимое canvas → <code>Blob</code>. Асинхронно, поэтому оборачиваем в <code>Promise</code></td></tr>
+          <tr><td><code>new File([blob], name, { type })</code></td><td><code>Blob</code> → <code>File</code> с прежним именем: сервер увидит <code>cover.jpg</code>, а не безымянный файл</td></tr>
+          <tr><td><code>canvas.toDataURL(type)</code></td><td>та же картинка строкой — для превью</td></tr>
+        </tbody>
+      </table></div>
+      <p>Так же через canvas делаются обрезка (<code>drawImage</code> с координатами области) и уменьшение (canvas меньшего размера). Для полноценного кадрирования мышкой есть готовые библиотеки, например <code>react-easy-crop</code>.</p>
+      <h3>Сам компонент</h3>
+      <div class="code"><div class="code-head"><span class="file">src/components/ImageUpload/ImageUpload.tsx</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-tsx">import { useState } from 'react';
+import ImageUploading, { type ErrorsType, type ImageType } from 'react-images-uploading';
+import { Box, Button, FormHelperText, Stack, Typography } from '@mui/material';
+import AddPhotoAlternateIcon from '@mui/icons-material/AddPhotoAlternate';
+import RotateRightIcon from '@mui/icons-material/RotateRight';
+import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
+import DeleteIcon from '@mui/icons-material/Delete';
+import { rotateImage } from '../../shared/rotateImage';
+
+const MB = 1024 * 1024;
+
+interface ImageUploadProps {
+  value: File | null;                       // выбранный файл — хранит родитель (форма)
+  onChange: (file: File | null) =&gt; void;    // новый файл или null, если удалили
+  error?: string;                           // ошибка снаружи: валидация формы или сервер
+  helperText?: string;                      // подсказка, когда ошибки нет
+  maxFileSize?: number;                     // в байтах
+  acceptType?: string[];                    // расширения без точки
+  minWidth?: number;                        // минимальный размер картинки, px
+  minHeight?: number;
+  disabled?: boolean;
+}
+
+export const ImageUpload = ({
+  value,
+  onChange,
+  error,
+  helperText,
+  maxFileSize = 5 * MB,
+  acceptType = ['jpg', 'jpeg', 'png', 'webp'],
+  minWidth,
+  minHeight,
+  disabled,
+}: ImageUploadProps) =&gt; {
+  // файл + его dataURL для превью. dataURL готовит библиотека, нам остаётся сохранить
+  const [image, setImage] = useState&lt;ImageType | null&gt;(null);
+  const [isRotating, setIsRotating] = useState(false);
+  const [rotateError, setRotateError] = useState&lt;string | null&gt;(null);
+
+  // превью показываем, только если это тот же файл, что в форме.
+  // Форма сбросила value (resetForm) — превью исчезнет само
+  const imageList = value &amp;&amp; image?.file === value ? [image] : [];
+
+  const handleChange = (list: ImageType[]) =&gt; {
+    const next = list[0] ?? null; // multiple не включаем — картинка одна
+    setImage(next);
+    setRotateError(null);
+    onChange(next?.file ?? null);
+  };
+
+  const handleRotate = async () =&gt; {
+    if (!value) return;
+    setIsRotating(true);
+    try {
+      const rotated = await rotateImage(value);
+      setImage(rotated);
+      onChange(rotated.file ?? null);
+    } catch (e) {
+      setRotateError(e instanceof Error ? e.message : 'Не удалось повернуть картинку');
+    } finally {
+      setIsRotating(false);
+    }
+  };
+
+  // ошибки библиотеки — объект флагов, переводим в текст
+  const getUploadError = (errors: ErrorsType) =&gt; {
+    if (errors?.acceptType) return `Формат не подходит. Можно: ${acceptType.join(', ')}`;
+    if (errors?.maxFileSize) return `Файл больше ${maxFileSize / MB} МБ`;
+    if (errors?.resolution) return `Картинка меньше ${minWidth}×${minHeight} px`;
+    return null;
+  };
+
+  return (
+    &lt;ImageUploading
+      value={imageList}
+      onChange={handleChange}
+      acceptType={acceptType}
+      maxFileSize={maxFileSize}
+      // resolution* проверяются, только если заданы оба размера
+      resolutionType="more"
+      resolutionWidth={minWidth}
+      resolutionHeight={minHeight}
+    &gt;
+      {({ imageList, onImageUpload, onImageUpdate, onImageRemove, isDragging, dragProps, errors }) =&gt; {
+        const message = getUploadError(errors) ?? rotateError ?? error;
+        const preview = imageList[0];
+
+        return (
+          &lt;Box sx={{ display: 'grid', gap: 1 }}&gt;
+            {preview ? (
+              // есть картинка: превью + действия
+              &lt;Box sx={{ display: 'grid', gap: 1 }}&gt;
+                &lt;Box
+                  {...dragProps} // можно перетащить другой файл прямо на превью
+                  sx={{
+                    border: 1,
+                    borderColor: isDragging ? 'primary.main' : 'divider',
+                    borderRadius: 1,
+                    p: 1,
+                    textAlign: 'center',
+                  }}
+                &gt;
+                  &lt;Box
+                    component="img"
+                    src={preview.dataURL}
+                    alt="Превью"
+                    sx={{ maxWidth: '100%', maxHeight: 320, objectFit: 'contain', display: 'block', mx: 'auto' }}
+                  /&gt;
+                  &lt;Typography variant="caption" color="text.secondary"&gt;
+                    {preview.file?.name} · {((preview.file?.size ?? 0) / MB).toFixed(2)} МБ
+                  &lt;/Typography&gt;
+                &lt;/Box&gt;
+                &lt;Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}&gt;
+                  &lt;Button size="small" startIcon={&lt;SwapHorizIcon /&gt;} onClick={() =&gt; onImageUpdate(0)} disabled={disabled}&gt;
+                    Заменить
+                  &lt;/Button&gt;
+                  &lt;Button size="small" startIcon={&lt;RotateRightIcon /&gt;} onClick={handleRotate} disabled={disabled || isRotating}&gt;
+                    Повернуть
+                  &lt;/Button&gt;
+                  &lt;Button size="small" color="error" startIcon={&lt;DeleteIcon /&gt;} onClick={() =&gt; onImageRemove(0)} disabled={disabled}&gt;
+                    Удалить
+                  &lt;/Button&gt;
+                &lt;/Stack&gt;
+              &lt;/Box&gt;
+            ) : (
+              // картинки нет: зона «нажмите или перетащите»
+              &lt;Box
+                component="button"
+                type="button" // иначе клик отправит форму
+                onClick={onImageUpload}
+                disabled={disabled}
+                {...dragProps}
+                sx={{
+                  display: 'grid',
+                  justifyItems: 'center',
+                  gap: 1,
+                  p: 4,
+                  width: '100%',
+                  border: 2,
+                  borderStyle: 'dashed',
+                  borderColor: message ? 'error.main' : isDragging ? 'primary.main' : 'divider',
+                  borderRadius: 1,
+                  bgcolor: isDragging ? 'action.hover' : 'transparent',
+                  color: 'text.secondary',
+                  font: 'inherit',
+                  cursor: 'pointer',
+                }}
+              &gt;
+                &lt;AddPhotoAlternateIcon fontSize="large" /&gt;
+                &lt;Typography&gt;{isDragging ? 'Отпустите файл' : 'Нажмите или перетащите картинку'}&lt;/Typography&gt;
+                &lt;Typography variant="caption"&gt;
+                  {acceptType.join(', ')} · до {maxFileSize / MB} МБ
+                &lt;/Typography&gt;
+              &lt;/Box&gt;
+            )}
+
+            &lt;FormHelperText error={Boolean(message)}&gt;{message ?? helperText}&lt;/FormHelperText&gt;
+          &lt;/Box&gt;
+        );
+      }}
+    &lt;/ImageUploading&gt;
+  );
+};</code></pre></div>
+      <p>Что здесь важно:</p>
+      <ol class="rules">
+        <li><b>Файл хранит форма, превью — компонент.</b> Наружу отдаём только <code>File</code> — Formik и серверу нужен он. А <code>dataURL</code>, который библиотека уже прочитала, держим внутри в <code>image</code>, чтобы не читать файл второй раз.</li>
+        <li><b><code>image?.file === value</code></b> — превью показываем, только если в форме тот же самый файл. Форма сделала <code>resetForm()</code> и <code>value</code> стал <code>null</code> — превью пропадает само, без <code>useEffect</code>.</li>
+        <li><b>Ошибки из трёх мест — одна строка.</b> Сначала ошибка библиотеки (файл не принят), потом ошибка поворота, потом ошибка снаружи (<code>validate</code> или сервер). Нет ошибок — показываем подсказку <code>helperText</code>.</li>
+        <li><b><code>type="button"</code></b> у зоны выбора. Внутри <code>&lt;form&gt;</code> кнопка без <code>type</code> — это <code>submit</code>: клик по зоне отправил бы форму.</li>
+        <li><b><code>multiple</code> не включаем.</b> Тогда новый файл заменяет старый, даже если перетащить его на превью.</li>
+        <li><b><code>resolutionType="more"</code></b> — картинка не меньше <code>minWidth × minHeight</code>. Если размеры не передали, проверка не работает: библиотека пропускает её, когда <code>resolutionWidth</code> пустой.</li>
+        <li><b>Значения по умолчанию</b> (<code>5 МБ</code>, <code>jpg/jpeg/png/webp</code>) — компонент работает без настроек, но любую можно поменять пропсом.</li>
+      </ol>
+    </section>
+    <section id="c-page">
+      <div class="step-head"><span class="step-num">10.6</span><h2>Страница «Новый пост»</h2></div>
+      <h3>Значения и проверки</h3>
+      <p>Formik знаком по регистрации (8.7). Новое — поле с файлом: в <code>initialValues</code> кладём <code>image: null</code>, в <code>validate</code> проверяем, что файл выбран. Формат и размер файла уже проверил <code>ImageUpload</code>: плохой файл в форму просто не попадёт.</p>
+      <div class="code"><div class="code-head"><span class="file">Пример</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-ts">interface AddPostFormValues {
+  title: string;
+  lessonNum: string; // в поле — строка, серверу отдадим число
+  description: string;
+  text: string;
+  image: File | null;
+}</code></pre></div>
+      <div class="note"><span class="note-label">Подсказка</span><p>Почему <code>File | null</code>, а не <code>File | undefined</code> или просто <code>File</code>? Formik строит тип ошибок по типу значения: для объекта (<code>File</code>) ошибка была бы объектом, и <code>errors.image = 'Добавьте картинку'</code> не прошло бы проверку TypeScript. С <code>| null</code> ошибка — обычная строка.</p></div>
+      <h3>Отправка</h3>
+      <div class="code"><div class="code-head"><span class="file">Схема</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">«Опубликовать» → validate → ошибок нет → onSubmit
+        ↓
+toFormData(values) → createPost(formData).unwrap()
+        ↓ успех                          ↓ ошибка
+navigate на страницу поста        getServerErrors(error)
+                                        ↓ 400                    ↓ другое (413, 500, сеть)
+                                  setErrors({...}) под полями     setStatus('...') — Alert</code></pre></div>
+      <div class="code"><div class="code-head"><span class="file">src/pages/AddPostPage/index.tsx</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-tsx">import { useNavigate } from 'react-router';
+import { useFormik, type FormikErrors } from 'formik';
+import { Alert, Box, Button, LinearProgress, TextField, Typography } from '@mui/material';
+import { useCreatePostMutation } from '../../store/api/postsApi';
+import { ImageUpload } from '../../components/ImageUpload/ImageUpload';
+import { getServerErrors } from '../../shared/serverErrors';
+import { PATHS } from '../../paths';
+
+interface AddPostFormValues {
+  title: string;
+  lessonNum: string; // в поле — строка, серверу отдадим число
+  description: string;
+  text: string;
+  image: File | null;
+}
+
+// ограничения из Swagger: CreatePostRequest
+const TITLE_MAX = 250;
+const DESCRIPTION_MIN = 50;
+const TEXT_MIN = 200;
+
+const initialValues: AddPostFormValues = {
+  title: '',
+  lessonNum: '',
+  description: '',
+  text: '',
+  image: null,
+};
+
+const validate = (values: AddPostFormValues) =&gt; {
+  const errors: FormikErrors&lt;AddPostFormValues&gt; = {};
+  const title = values.title.trim();
+  const lessonNum = Number(values.lessonNum);
+
+  if (!title) errors.title = 'Введите тему';
+  else if (title.length &gt; TITLE_MAX) errors.title = `Не длиннее ${TITLE_MAX} символов`;
+
+  if (!values.lessonNum) errors.lessonNum = 'Введите номер урока';
+  else if (!Number.isInteger(lessonNum) || lessonNum &lt; 1) errors.lessonNum = 'Целое число больше 0';
+
+  if (values.description.trim().length &lt; DESCRIPTION_MIN)
+    errors.description = `Не короче ${DESCRIPTION_MIN} символов`;
+
+  if (values.text.trim().length &lt; TEXT_MIN) errors.text = `Не короче ${TEXT_MIN} символов`;
+
+  if (!values.image) errors.image = 'Добавьте картинку';
+
+  return errors;
+};
+
+// Formik-значения → тело multipart/form-data
+const toFormData = (values: AddPostFormValues) =&gt; {
+  const formData = new FormData();
+  formData.append('title', values.title.trim());
+  formData.append('lesson_num', values.lessonNum);
+  formData.append('description', values.description.trim());
+  formData.append('text', values.text.trim());
+  formData.append('image', values.image!); // validate уже проверил, что файл есть
+  return formData;
+};
+
+export const AddPostPage = () =&gt; {
+  const navigate = useNavigate();
+  const [createPost] = useCreatePostMutation();
+
+  const formik = useFormik&lt;AddPostFormValues&gt;({
+    initialValues,
+    validate,
+    onSubmit: async (values, { setErrors, setStatus }) =&gt; {
+      setStatus(undefined);
+      try {
+        const post = await createPost(toFormData(values)).unwrap();
+        // сервер может ответить без тела — тогда ведём в «Мои посты»
+        navigate(post?.id ? PATHS.post(String(post.id)) : PATHS.myPosts());
+      } catch (error) {
+        const serverErrors = getServerErrors(error);
+
+        if (!serverErrors) {
+          const { status } = error as { status?: number | string };
+          setStatus(
+            status === 413
+              ? 'Картинка слишком большая для сервера. Выберите файл поменьше.'
+              : 'Не удалось опубликовать пост. Попробуйте позже.',
+          );
+          return;
+        }
+
+        // имена полей сервера → наши
+        setErrors({
+          title: serverErrors.title?.join(' '),
+          lessonNum: serverErrors.lesson_num?.join(' '),
+          description: serverErrors.description?.join(' '),
+          text: serverErrors.text?.join(' '),
+          image: serverErrors.image?.join(' '),
+        });
+        setStatus(serverErrors.non_field_errors?.join(' ') ?? serverErrors.detail);
+      }
+    },
+  });
+
+  const errorText = (field: keyof AddPostFormValues) =&gt;
+    formik.touched[field] ? formik.errors[field] : undefined;
+
+  // счётчик в подсказке: видно, сколько ещё набрать
+  const counter = (field: 'description' | 'text', min: number) =&gt;
+    `${formik.values[field].trim().length} / ${min}+`;
+
+  return (
+    &lt;Box
+      component="form"
+      onSubmit={formik.handleSubmit}
+      noValidate
+      sx={{ display: 'grid', gap: 2, maxWidth: 640, py: 2, mx: 'auto' }}
+    &gt;
+      &lt;Typography variant="h4"&gt;Новый пост&lt;/Typography&gt;
+
+      &lt;TextField
+        label="Тема"
+        {...formik.getFieldProps('title')}
+        required
+        error={Boolean(errorText('title'))}
+        helperText={errorText('title') ?? `${formik.values.title.length} / ${TITLE_MAX}`}
+      /&gt;
+      &lt;TextField
+        label="Номер урока"
+        type="number"
+        {...formik.getFieldProps('lessonNum')}
+        required
+        error={Boolean(errorText('lessonNum'))}
+        helperText={errorText('lessonNum')}
+        slotProps={{ htmlInput: { min: 1, step: 1 } }}
+        sx={{ maxWidth: 200 }}
+      /&gt;
+      &lt;TextField
+        label="Краткое описание"
+        {...formik.getFieldProps('description')}
+        required
+        multiline
+        minRows={2}
+        error={Boolean(errorText('description'))}
+        helperText={errorText('description') ?? counter('description', DESCRIPTION_MIN)}
+      /&gt;
+      &lt;TextField
+        label="Текст поста"
+        {...formik.getFieldProps('text')}
+        required
+        multiline
+        minRows={6}
+        error={Boolean(errorText('text'))}
+        helperText={errorText('text') ?? counter('text', TEXT_MIN)}
+      /&gt;
+
+      &lt;ImageUpload
+        value={formik.values.image}
+        onChange={(file) =&gt; {
+          formik.setFieldTouched('image', true, false);
+          formik.setFieldValue('image', file);
+        }}
+        error={errorText('image')}
+        helperText="Обязательно. Обложка поста"
+        minWidth={300}
+        minHeight={200}
+        disabled={formik.isSubmitting}
+      /&gt;
+
+      {formik.status &amp;&amp; &lt;Alert severity="error"&gt;{formik.status}&lt;/Alert&gt;}
+      {formik.isSubmitting &amp;&amp; &lt;LinearProgress /&gt;}
+
+      &lt;Box sx={{ display: 'flex', gap: 1 }}&gt;
+        &lt;Button type="submit" variant="contained" disabled={formik.isSubmitting}&gt;
+          {formik.isSubmitting ? 'Публикуем…' : 'Опубликовать'}
+        &lt;/Button&gt;
+        &lt;Button onClick={() =&gt; formik.resetForm()} disabled={formik.isSubmitting}&gt;
+          Очистить
+        &lt;/Button&gt;
+      &lt;/Box&gt;
+    &lt;/Box&gt;
+  );
+};</code></pre></div>
+      <p>Что здесь важно:</p>
+      <ol class="rules">
+        <li><b><code>toFormData</code></b> — единственное место, где наши имена полей превращаются в серверные: <code>lessonNum</code> → <code>lesson_num</code>. Обратное превращение — в <code>setErrors</code>.</li>
+        <li><b><code>values.image!</code></b> — <code>!</code> говорит TypeScript «здесь точно не <code>null</code>». Это безопасно: <code>onSubmit</code> вызывается, только если <code>validate</code> не вернул ошибок, а он проверяет картинку.</li>
+        <li><b><code>.trim()</code></b> и в проверках, и в отправке. Иначе 50 пробелов пройдут как описание.</li>
+        <li><b><code>setFieldTouched('image', true, false)</code></b> — <code>ImageUpload</code> не вызывает <code>onBlur</code>, поэтому «трогаем» поле сами при выборе файла. Третий аргумент <code>false</code> — не запускать проверку дважды: её запустит <code>setFieldValue</code>.</li>
+        <li><b>Ошибка сервера исчезает, когда поле правят.</b> Любое изменение снова запускает <code>validate</code>, и он заменяет все ошибки своими. Это и нужно: пользователь исправил поле — старое замечание сервера больше не актуально.</li>
+        <li><b>Счётчик в <code>helperText</code></b> — <code>120 / 200+</code> подсказывает, сколько ещё набрать, до того как появится ошибка.</li>
+        <li><b><code>disabled={formik.isSubmitting}</code></b> у кнопок и <code>ImageUpload</code> — пока запрос идёт, второй раз не отправить и картинку не поменять.</li>
+        <li><b><code>413 Request Entity Too Large</code></b> — запрос больше, чем разрешает веб-сервер перед бэкендом. Тело у такого ответа — HTML-страница, а не JSON с полями, поэтому это общая ошибка, а не ошибка поля <code>image</code>.</li>
+        <li><b><code>slotProps={{ htmlInput: { min: 1 } }}</code></b> — атрибуты для настоящего <code>&lt;input&gt;</code> внутри <code>TextField</code> (в новых версиях MUI вместо <code>inputProps</code>).</li>
+      </ol>
+      <h3>Маршрут и меню</h3>
+      <div class="code"><div class="code-head"><span class="file">src/paths.ts</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-ts">export const PATHS = {
+  // ...
+  profile: () =&gt; '/profile',
+  myPosts: () =&gt; '/my-posts',
+  addPost: () =&gt; '/posts/new',
+};</code></pre></div>
+      <div class="code"><div class="code-head"><span class="file">src/App.tsx</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-tsx">import { AddPostPage } from './pages/AddPostPage';
+
+&lt;Route element={&lt;ProtectedRoute isAllowed={isAuth} /&gt;}&gt;
+  &lt;Route path={PATHS.posts()} element={&lt;PostsPage /&gt;} /&gt;
+  &lt;Route path={PATHS.addPost()} element={&lt;AddPostPage /&gt;} /&gt;
+  &lt;Route path={PATHS.post(':id')} element={&lt;PostPage /&gt;} /&gt;
+  {/* ... */}
+&lt;/Route&gt;</code></pre></div>
+      <div class="note"><span class="note-label">Подсказка</span><p><code>/posts/new</code> и <code>/posts/:id</code> не конфликтуют: React Router сначала выбирает маршрут <b>без</b> параметров, порядок строк не важен.</p></div>
+      <p>Пункт в меню пользователя (9.3):</p>
+      <div class="code"><div class="code-head"><span class="file">src/components/Header/UserMenu.tsx</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-tsx">import PostAddIcon from '@mui/icons-material/PostAdd';
+
+// ...после «Мои посты»
+&lt;MenuItem component={Link} to={PATHS.addPost()} onClick={close}&gt;
+  &lt;ListItemIcon&gt;&lt;PostAddIcon fontSize="small" /&gt;&lt;/ListItemIcon&gt;
+  Новый пост
+&lt;/MenuItem&gt;</code></pre></div>
+    </section>
+    <section id="c-check">
+      <div class="step-head"><span class="step-num">10.7</span><h2>Проверяем</h2></div>
+      <ol class="rules">
+        <li>Гостем открываем <code>/posts/new</code> — переход на <code>/login</code> (<code>ProtectedRoute</code>). Входим — возвращаемся на форму.</li>
+        <li>Сразу жмём «Опубликовать». Ошибки под всеми полями и красная рамка у зоны картинки. В Network запроса <b>нет</b>.</li>
+        <li>Печатаем описание — счётчик <code>12 / 50+</code>. На 50 символах ошибка уходит.</li>
+        <li>Перетаскиваем <code>.gif</code> или <code>.pdf</code> — «Формат не подходит». Файл больше 5 МБ — «Файл больше 5 МБ». Картинку 100×100 — «Картинка меньше 300×200 px». В форму ничего не попало.</li>
+        <li>Выбираем нормальную картинку — превью, имя и размер файла. «Повернуть» — картинка повернулась, размер файла изменился. «Заменить» — открылось окно выбора, новая картинка встала на место старой. «Удалить» — снова зона выбора и ошибка «Добавьте картинку».</li>
+        <li>«Очистить» — поля пустые, превью пропало.</li>
+        <li>Заполняем всё правильно → «Опубликовать». Кнопка «Публикуем…», полоска загрузки. В Network <code>POST posts/</code>, во вкладке <b>Payload</b> — поля и <code>image: (binary)</code>, в <b>Headers</b> — <code>Content-Type: multipart/form-data; boundary=...</code>. После ответа — переход на страницу поста, картинка повёрнута так, как мы оставили.</li>
+        <li>Ошибка сервера: в <code>validate</code> временно закомментируем проверку <code>text</code> и отправим короткий текст. Сервер ответит <code>400</code>, и его текст появится под полем «Текст поста». Начинаем печатать — ошибка сервера сменяется нашей. Проверку возвращаем.</li>
+        <li>Открываем «Мои посты» — новый пост уже в списке: <code>createPost</code> сбросил тег <code>blog</code>.</li>
+      </ol>
+    </section>
+    <section id="c-structure">
+      <div class="step-head"><span class="step-num">10.8</span><h2>Итоговая структура</h2></div>
+      <div class="code"><div class="code-head"><span class="file">Структура проекта</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">package.json                        # + react-images-uploading
+src/
+├── shared/
+│   ├── serverErrors.ts             # getServerErrors — ошибки 400 по полям (9.4)
+│   └── rotateImage.ts              # поворот File на 90° через canvas
+├── store/api/
+│   └── postsApi.ts                 # createPost: FormData → PostRead | null
+├── components/
+│   ├── ImageUpload/
+│   │   └── ImageUpload.tsx         # value: File | null, превью, заменить/повернуть/удалить, проверки
+│   └── Header/
+│       └── UserMenu.tsx            # + «Новый пост»
+├── pages/
+│   └── AddPostPage/
+│       └── index.tsx               # Formik, validate, toFormData, ошибки сервера
+├── paths.ts                        # + addPost: '/posts/new'
+└── App.tsx                         # маршрут внутри ProtectedRoute</code></pre></div>
+    </section>
+    <section id="c-mistakes">
+      <div class="step-head"><span class="step-num">10.9</span><h2>Частые ошибки</h2></div>
+      <ul class="mistakes">
+        <li><b>Отправляем пост как JSON (<code>useBlogPostsCreateMutation</code> или <code>body: values</code>)</b><code>File</code> превращается в <code>{}</code>, и сервер отвечает <code>400</code> с ошибкой поля <code>image</code>. Для файлов только <code>FormData</code>.</li>
+        <li><b>Ставим <code>Content-Type: multipart/form-data</code> руками</b>Пропадает <code>boundary</code>, сервер не может разделить тело на поля.</li>
+        <li><b>Кладём в <code>FormData</code> <code>dataURL</code> вместо <code>File</code></b>Уезжает строка <code>data:image/...</code>, а не файл. На сервер — <code>image.file</code>, в <code>&lt;img&gt;</code> — <code>image.dataURL</code>.</li>
+        <li><b>Зона выбора — <code>&lt;button&gt;</code> без <code>type="button"</code></b>Клик открывает окно выбора и тут же отправляет форму.</li>
+        <li><b><code>maxFileSize={5}</code></b>Размер в <b>байтах</b>: такой лимит не пропустит ни одну картинку. Пишем <code>5 * 1024 * 1024</code>.</li>
+        <li><b><code>acceptType={['image/png']}</code></b>Библиотека сравнивает с <b>расширением</b> имени файла: <code>['png']</code>.</li>
+        <li><b><code>maxNumber={1}</code> для одной картинки</b>Когда картинка уже есть, перетаскивание новой даёт ошибку <code>maxNumber</code> (1 + 1 &gt; 1). Для одной картинки достаточно не включать <code>multiple</code>.</li>
+        <li><b><code>resolutionWidth</code> без <code>resolutionHeight</code></b>Проверка размеров молча не работает, нужны оба.</li>
+        <li><b>Компонент загрузки знает про Formik (<code>formik.setFieldValue</code> внутри)</b>Его уже не переиспользовать. Наружу только <code>value</code> / <code>onChange</code> / <code>error</code>.</li>
+        <li><b>Тип <code>image: File</code> без <code>| null</code></b>Formik считает ошибку поля объектом, и TypeScript не даёт записать строку в <code>errors.image</code>.</li>
+        <li><b>Нет <code>setFieldTouched</code> для картинки</b>Ошибка «Добавьте картинку» не появляется после удаления файла, пока не нажмёшь «Опубликовать».</li>
+        <li><b>Не делаем <code>.trim()</code></b>Описание из пробелов проходит клиентскую проверку и возвращается <code>400</code> с сервера.</li>
+        <li><b>Показываем только клиентские ошибки</b><code>400</code> от сервера молча проглатывается, пользователь не понимает, почему пост не создан.</li>
+        <li><b>Каждую ошибку сервера кладём в <code>setStatus</code></b>Пользователь видит общий текст и ищет, какое поле не так. Ошибки полей — под полями, в <code>status</code> только общие.</li>
+        <li><b>Ждём <code>post.id</code> всегда</b>По Swagger ответ может быть <code>204</code> без тела. Проверяем <code>post?.id</code> и иначе ведём в «Мои посты».</li>
+        <li><b><code>URL.createObjectURL</code> без <code>revokeObjectURL</code></b>Каждая ссылка держит файл в памяти до закрытия вкладки.</li>
       </ul>
     </section>
   </main>
