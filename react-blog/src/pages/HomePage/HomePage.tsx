@@ -1,49 +1,49 @@
-import { Skeleton, Grid, Stack } from "@mui/material";
-import { Card } from "../../components/Card/Card";
-import { useBlogPostsListQuery } from "../../store/api/blogApi.generated";
+import { Skeleton } from "@mui/material";
+import { useBlogPostsListQuery, useBlogPostsMyPostsListQuery } from "../../store/api/blogApi.generated";
+import { PostsGrid } from "../../components/PostsGrid";
+import { useAuth } from "../../context/AuthContext";
+import { Tabs } from "../../components/Tabs";
 
-
-export const HomePage = () => {
-  const { data, isLoading } = useBlogPostsListQuery({ limit: 11, offset: 20 });
+const AllPosts = () => {
+  const { data, isLoading } = useBlogPostsListQuery({ limit: 10, offset: 0 });
 
   const posts = data?.results ?? []
-  const firstPost = posts[0] ?? null;
-  const mediumPosts = posts.slice(1, 5);
-  const smallPosts = posts.slice(5);
 
   return (
     <>
       {isLoading ? (
         <Skeleton height={300} width={600} />
       ) : (
-       <Grid container spacing={2} sx={{ alignItems: "flex-start" }}>
-          {/* Левая основная колонка (75% ширины на десктопе) */}
-          <Grid container size={{ xs: 12, md: 9 }} spacing={2}>
-            {/* 1. Большой пост на всю ширину левой колонки */}
-            {firstPost && (
-              <Grid size={12}>
-                <Card key={firstPost.id} postData={firstPost} />
-              </Grid>
-            )}
-
-            {/* 2. Четыре средних поста под ним (сетка 2x2 на экранах от sm и выше) */}
-            {mediumPosts.map((post) => (
-              <Grid key={post.id} size={{ xs: 12, sm: 6 }}>
-                <Card postData={post} variant="medium" />
-              </Grid>
-            ))}
-          </Grid>
-
-          {/* Правая боковая колонка (25% ширины на десктопе) */}
-          <Grid size={{ xs: 12, md: 3 }}>
-            <Stack spacing={2}>
-              {smallPosts.map((post) => (
-                <Card key={post.id} postData={post} variant="small" />
-              ))}
-            </Stack>
-          </Grid>
-        </Grid>
+        <PostsGrid posts={posts} />
       )}
     </>
   );
+}
+
+const MyPosts = () => {
+  const { data, isLoading } = useBlogPostsMyPostsListQuery({ limit: 10, offset: 0 });
+
+  const posts = data?.results ?? []
+
+  return (
+    <>
+      {isLoading ? (
+        <Skeleton height={300} width={600} />
+      ) : (
+        <PostsGrid posts={posts} />
+      )}
+    </>
+  );
+}
+
+
+const tabs = {
+  'all': { id: 'all', title: 'Все посты', content: <AllPosts /> },
+  'my_posts': { id: 'my_posts', title: 'Мои посты', content: <MyPosts /> },
+}
+
+export const HomePage = () => {
+  const { isAuth } = useAuth()
+
+  return isAuth ?  <Tabs tabs={tabs} defaultActiveTabId={"my_posts"} /> : <AllPosts />
 };
