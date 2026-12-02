@@ -6,9 +6,29 @@ import { PageHeader } from '../Layout/PageHeader';
 
 type PostListProps = {
     posts: Post[];
+    isSearchMode?: boolean;
 }
 
-export const PostList = ({ posts}: PostListProps) => {
+export const PostList = ({ posts, isSearchMode}: PostListProps) => {
+
+    if (isSearchMode) {
+    return (
+      <>
+        <PageHeader title="Search results..." showBackLink={false} />
+        
+        <div className={styles.searchLayout}>
+          {posts.length === 0 ? (
+            <p className={styles.empty}>Ничего не найдено</p>
+          ) : (
+            posts.map((post) => (
+              <PostCard key={post.id} post={post} variant="small" />
+            ))
+          )}
+        </div>
+      </>
+    );
+  }
+
 
     const largePost = posts[0] ?? null;
     const mediumPost = posts.slice(1, 5);

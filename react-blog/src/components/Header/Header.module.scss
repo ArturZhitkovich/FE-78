@@ -38,10 +38,12 @@
 }
 
 
-.spacer {
-  flex-grow: 1;
+.centerZone {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;   /* ← вот это прижимает к правому краю */
 }
-
 
 .rightZone {
   display: flex;
@@ -52,4 +54,52 @@
 .profileLink{
   text-decoration: none;
   color: inherit;
+}
+
+.searchField {
+  width: 340px;
+
+  /* обёртка outlined-инпута (класс MUI — пишем через :global) */
+  :global(.MuiOutlinedInput-root) {
+    color: #fff;                    /* светлый текст ввода */
+    background-color: rgba(255, 255, 255, 0.12);
+    border-radius: 3px;
+    padding-left: 10px;
+    transition: background-color 0.2s ease, box-shadow 0.2s ease;
+
+    /* убираем обводку */
+    :global(fieldset) { border: none; }
+
+    /* подсветка при наведении */
+    &:hover {
+      background-color: rgba(255, 255, 255, 0.18);
+      :global(fieldset) { border: none; }
+    }
+
+    /* подсветка при фокусе */
+    &:global(.Mui-focused) {
+      background-color: rgba(255, 255, 255, 0.22);
+      box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35);
+      :global(fieldset) { border: none; }
+    }
+  }
+
+  /* placeholder — тоже светлый */
+  :global(.MuiInputBase-input::placeholder) {
+    color: rgba(255, 255, 255, 0.65);
+    opacity: 1;
+  }
+}
+
+.sortButton {
+  color: rgba(255, 255, 255, 0.8) !important;
+
+  &:hover {
+    color: #fff !important;
+    background-color: rgba(255, 255, 255, 0.15) !important;
+  }
+
+  &:active {
+    transform: scale(0.92);
+  }
 }
