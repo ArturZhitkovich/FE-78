@@ -42,7 +42,7 @@ export const Tabs = ({ tabs, defaultActiveTabId }: TabsProps) => {
         })}
       </Box>
       <Box key={activeTabId} sx={{marginTop: 2}}>
-        {activeTab.content}
+        {activeTab?.content}
       </Box>
     </>
   )

@@ -3,7 +3,7 @@ import { useCallback } from "react";
 import { useAppDispatch, useAppSelector } from "../../store/hooks";
 import { dislikePostById, likePostById, selectCountDisLikesOfPost, selectCountLikesOfPost } from "../../store/postsSlice";
 import { DeleteButton } from "./DeleteButton";
-import type { PostRead } from "../../store/api/blogApi.generated";
+import { useAuthUsersMeRetrieveQuery, type PostRead } from "../../store/api/blogApi.generated";
 import { useAuth } from "../../context/AuthContext";
 import { useNavigate } from "react-router";
 import { PATHS } from "../../paths";
@@ -40,6 +40,10 @@ const CardFooter = ({ post, onShow }: CardFooterProps) => {
   const [likes, increment] = useLikePost(post.id)
   const [dislikes, decrement] = useDislikePost(post.id)
   const { isAuth } = useAuth()
+  // гостю /me не запрашиваем: ответ всё равно будет 401
+  const { data: me } = useAuthUsersMeRetrieveQuery(undefined, { skip: !isAuth })
+  // редактировать и удалять можно только свой пост
+  const isOwner = isAuth && me?.id === post.author
 
   const navigate = useNavigate();
 
@@ -56,10 +60,10 @@ const CardFooter = ({ post, onShow }: CardFooterProps) => {
         <Button onClick={decrement}>Dislike {dislikes > 0 && dislikes}</Button>
       </div>
       <div>
-        {isAuth && <Button onClick={onClickEdit}>Edit</Button>}
+        {isOwner && <Button onClick={onClickEdit}>Edit</Button>}
         <Button>saved</Button>
         <Button onClick={onShow}>show</Button>
-        <DeleteButton postId={post.id} />
+        {isOwner && <DeleteButton postId={post.id} />}
       </div>
     </Box>
   )

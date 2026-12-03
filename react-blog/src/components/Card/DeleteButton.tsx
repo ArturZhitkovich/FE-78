@@ -1,22 +1,24 @@
 import { Button } from "@mui/material"
+import { useBlogPostsDestroyMutation } from "../../store/api/blogApi.generated";
 
-interface DeleteButtonProps { 
+interface DeleteButtonProps {
   postId: number
 }
 
 export const DeleteButton = ({ postId }: DeleteButtonProps) => {
-  // const [deletePost] = useDeletePostMutation();
+  const [deletePost, { isLoading }] = useBlogPostsDestroyMutation();
 
   const onDelete = async () => {
+    if (!window.confirm('Удалить пост?')) return;
     try {
-      // await deletePost(postId).unwrap()
-      // список постов обновится сам: deletePost сбросил тег 'Post'
+      await deletePost({ id: postId }).unwrap()
+      // список постов обновится сам: deletePost сбросил тег 'blog'
     } catch {
       alert('Не получилось удалить пост');
     }
   }
 
   return (
-    <Button onClick={onDelete}>Delete</Button>
+    <Button onClick={onDelete} disabled={isLoading} color="error">Delete</Button>
   )
 }

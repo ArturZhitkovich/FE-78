@@ -28,7 +28,7 @@ export const EditPostPage = () => {
     })
 
     if (image instanceof File) {
-      // formData.append('image', image);
+      formData.append('image', image);
     }
 
 
@@ -51,7 +51,7 @@ export const EditPostPage = () => {
       {updateError && 
         <Alert severity="error">
          <AlertTitle>Не удалось обновить пост</AlertTitle>
-          {"data" in updateError ? JSON.stringify((updateError.data as { detail?: unknown } | undefined)?.detail) : "Ошибка сети"}
+          {"data" in updateError ? JSON.stringify((updateError.data as { detail?: unknown } | undefined)?.detail ?? updateError.data) : "Ошибка сети"}
         </Alert>}
 
 

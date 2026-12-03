@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useAppDispatch, useAppSelector } from "../store/hooks";
+import { useAppDispatch } from "../store/hooks";
 import type { Post } from "../types/post";
 
 
@@ -33,7 +33,7 @@ export const useGetPosts = () => {
 
   useEffect(() => {
     getPosts()
-      .then((data) => {
+      .then(() => {
         // dispatch(loadedPosts(data.results));
       })
       .catch((error ) => {

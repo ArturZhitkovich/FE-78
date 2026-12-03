@@ -3,13 +3,10 @@ import LoginIcon from '@mui/icons-material/Login';
 import LogoutIcon from '@mui/icons-material/Logout';
 import { Link } from 'react-router';
 import { useAuth } from '../../context/AuthContext';
-import { useAppDispatch } from '../../store/hooks';
-import { baseApi } from '../../store/api/baseApi';
 import { PATHS } from '../../paths';
 
 export const IsAuthToggle = () => {
   const { isAuth, logout } = useAuth();
-  const dispatch = useAppDispatch();
 
   if (!isAuth) {
     return (
@@ -21,15 +18,10 @@ export const IsAuthToggle = () => {
     );
   }
 
-  const handleLogout = () => {
-    logout();
-    // чистим кэш RTK Query: в нём данные, загруженные от имени прошлого пользователя
-    dispatch(baseApi.util.resetApiState());
-  };
-
+  // кэш RTK Query чистит AuthProvider — при любом выходе, не только по кнопке
   return (
     <Tooltip title="Выйти">
-      <IconButton color="inherit" onClick={handleLogout}>
+      <IconButton color="inherit" onClick={logout}>
         <LogoutIcon />
       </IconButton>
     </Tooltip>

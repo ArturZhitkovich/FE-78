@@ -8,8 +8,6 @@ import { useSelectPost } from "../../store/selectedPostSlice";
 
 export type VariantCard = 'large' | 'medium' | 'small' | 'search';
 
-const random = () => Math.round(Math.random() * 20)
-
 interface CardProps {
   postData: Post,
   variant?: VariantCard,
@@ -24,8 +22,9 @@ export const Card = (props: CardProps) => {
   const titleSize = {
     large: 'h3',
     medium: 'h5',
-    smal: 'h6'
-  }
+    small: 'h6',
+    search: 'h6',
+  } as const satisfies Record<VariantCard, string>
 
   return (
     <div className={`${styles.card} ${styles[`card_${variant}`]}`}> 
@@ -41,7 +40,7 @@ export const Card = (props: CardProps) => {
         </div>
 
         <div className={styles.cardImage} >
-          <img src={`https://static.photos/640x360/${random()}`} />
+          <img src={postData.image || `https://static.photos/640x360/${postData.id % 20}`} alt={postData.title} />
         </div>
       </div>
 

@@ -1,6 +1,6 @@
 import type { Post } from "../types/post";
 
-export const MOCK_POSTS: Post[] = [
+export const MOCK_POSTS: (Post & { likes: number; dislikes: number })[] = [
   {
     id: 321,
     image: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcS519kK0-js16nEjuhOWRoddiqPv7HtbMPrfGCwym88Dw&s",

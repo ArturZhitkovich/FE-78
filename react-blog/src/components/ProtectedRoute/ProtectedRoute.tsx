@@ -11,7 +11,7 @@ export const ProtectedRoute = ({ isAllowed, redirectPath = PATHS.login() }: Prot
 
   if (!isAllowed) {
     // запоминаем, куда шёл пользователь, — LoginPage вернёт его туда
-    return <Navigate to={redirectPath} replace state={{ from: location.pathname }} />;
+    return <Navigate to={redirectPath} replace state={{ from: location.pathname + location.search }} />;
   }
 
   return <Outlet />;

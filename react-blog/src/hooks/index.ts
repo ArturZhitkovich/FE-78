@@ -30,7 +30,7 @@ export const useCounter = (props: UseCounterProps) => {
 
       return prev;
     })
-  }, [])
+  }, [max])
 
   const decrement = useCallback(() => {
     setValue((prev) => {
@@ -40,7 +40,7 @@ export const useCounter = (props: UseCounterProps) => {
 
       return prev;
     })
-  }, [])
+  }, [min])
 
   const set = useCallback((newValue: number) => {
     if (newValue > max || newValue < min) {
@@ -48,11 +48,11 @@ export const useCounter = (props: UseCounterProps) => {
     }
 
     setValue(newValue)
-  }, [])
+  }, [min, max])
 
   const reset = useCallback(() => {
     setValue(defaultValue)
-  }, [])
+  }, [defaultValue])
 
   return [value, {increment, decrement, set, reset}] as [number, UseCounterFunc]
 }

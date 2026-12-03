@@ -42,7 +42,7 @@ export const useClearSelectedPost = () => {
 
    const clearSelectedPostFn = useCallback(() => {
     dispatch(clearSelectedPost())
-  }, [])
+  }, [dispatch])
 
   return clearSelectedPostFn;
 }
@@ -52,7 +52,7 @@ export const useSelectPost = (post: Post) => {
 
    return useCallback(() => {
     dispatch(selectPost(post))
-  }, [post])
+  }, [dispatch, post])
 }
 
 export default selectedPostSlice.reducer;

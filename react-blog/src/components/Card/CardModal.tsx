@@ -32,4 +32,4 @@ const CardModal = (props: CardModalProps) => {
   )
 }
 
-export default Card
+export default CardModal

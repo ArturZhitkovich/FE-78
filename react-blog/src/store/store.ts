@@ -14,7 +14,7 @@ export const store = configureStore({
   },
   middleware: (getDefaultMiddleware) => 
     // middleware RTK Query: отправляет запросы, чистит старый кэш
-    getDefaultMiddleware().concat(baseApi.middleware, logger),
+    getDefaultMiddleware().concat(baseApi.middleware, ...(import.meta.env.DEV ? [logger] : [])),
 })
 
 export type RootState = ReturnType<typeof store.getState>

@@ -16,7 +16,8 @@ export const PostsPage = () => {
   const [searchParams, setSearchParams] = useSearchParams()
 
   const search = searchParams.get('search') ?? '';
-  const page = Number(searchParams.get('page') ?? 1);
+  const rawPage = Number(searchParams.get('page') ?? 1);
+  const page = Number.isInteger(rawPage) && rawPage > 0 ? rawPage : 1;
   const ordering = searchParams.get('ordering') ?? '-date';
   const debounced = useDebounce(search)
 
@@ -83,6 +84,7 @@ export const PostsPage = () => {
       {pageCount > 0 && 
         <Pagination
           count={pageCount}
+          page={page}
           onChange={(_, value) => {
             updateParams({ page: value === 1 ? '' : String(value) });
             window.scrollTo({ top: 0,  behavior: 'smooth' });

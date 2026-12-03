@@ -11,9 +11,6 @@ export type PostFormValues = Pick<PostRead, 'title' | 'text' | 'description'> & 
   image: string | File | null; // string — URL с сервера, File — новый файл, null — удалили
 }
 
-const random = () => Math.round(Math.random() * 20)
-
-
 interface PostForm {
   post?: PostRead; // нет поста — форма создания, поля пустые
   onSubmit: (values: PostFormValues) => void
@@ -43,7 +40,7 @@ export const PostForm = ({ post, onSubmit, disabledSubmit = false }: PostForm) =
   const formik = useFormik<PostFormValues>({
     initialValues: {
       title: post?.title ?? '',
-      image: `https://static.photos/640x360/${random()}`,
+      image: post?.image ?? null, // URL с сервера при редактировании, null — новый пост
       text: post?.text ?? '',
       lesson_num: post?.lesson_num ?? '',
       description: post?.description ?? '',
