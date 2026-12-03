@@ -40,7 +40,7 @@ export const Card = (props: CardProps) => {
         </div>
 
         <div className={styles.cardImage} >
-          <img src={postData.image || `https://static.photos/640x360/${postData.id % 20}`} alt={postData.title} />
+          <img src={`https://static.photos/640x360/${postData.id % 20}`} alt={postData.title} />
         </div>
       </div>
 
