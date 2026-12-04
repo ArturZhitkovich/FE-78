@@ -6,11 +6,13 @@
   grid-template-columns: 1fr;
   gap: 1.5rem;
   align-items: start;
+  padding-bottom: 60px;
 }
 
 @media (min-width: 1024px) {
   .mainGrid {
     grid-template-columns: 3fr 1fr;
+    align-items: stretch;
   }
 }
 /* Левая новостная лента */
@@ -36,5 +38,5 @@
 .sidebarPanel {
   display: flex;
   flex-direction: column;
-  gap: 3rem;
+  justify-content: space-between;
 }/*# sourceMappingURL=PostsMainPage.module.css.map */
