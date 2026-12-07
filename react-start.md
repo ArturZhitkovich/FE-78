@@ -7131,3 +7131,581 @@ src/
 - **Каждую ошибку сервера кладём в `setStatus`** — пользователь видит общий текст и ищет, какое поле не так. Ошибки полей — под полями, в `status` только общие.
 - **Ждём `post.id` всегда** — по Swagger ответ может быть `204` без тела. Проверяем `post?.id` и иначе ведём в «Мои посты».
 - **`URL.createObjectURL` без `revokeObjectURL`** — каждая ссылка держит файл в памяти до закрытия вкладки.
+
+---
+
+# Глава 11. Основы тестирования
+
+## 11.1. Зачем нужны тесты
+
+Мы поправили одну функцию — и сломалась страница, которую никто не открывал. Это **регрессия**: старое перестало работать из-за нового кода. Проверять всё руками после каждой правки долго, и что-то обязательно пропустишь.
+
+**Тест** — код, который запускает наш код и проверяет результат. Что дают тесты:
+
+- **Ловят регрессии.** Сломали — тест покраснел сразу, а не через неделю у пользователя.
+- **Смелость менять код.** Рефакторинг без тестов — «вроде работает». С тестами — «работает, проверено».
+- **Документация.** `it('гостя отправляет на /login')` объясняет поведение лучше комментария.
+- **Лучше код.** Функцию, которую трудно протестировать, обычно и использовать неудобно.
+
+> Тесты не доказывают, что ошибок нет. Они доказывают, что **проверенные сценарии** работают.
+
+---
+
+## 11.2. Уровни тестирования
+
+| Уровень | Что проверяет | Пример в нашем проекте | Скорость |
+|---|---|---|---|
+| **Статический** | Опечатки и типы — без запуска | TypeScript, ESLint | мгновенно |
+| **Модульный (unit)** | Одну функцию, хук, reducer отдельно | `buildQs`, `postsSlice` | миллисекунды |
+| **Интеграционный** | Несколько частей вместе: компонент + store + роутер + запрос | `LoginPage` + Redux + RTK Query | ~секунда |
+| **E2E (end-to-end)** | Всё приложение в настоящем браузере, как пользователь | «вошёл → открыл посты → создал пост» | секунды |
+
+Чем выше уровень, тем тест **ближе к реальности**, но **медленнее и капризнее**. Поэтому:
+
+- unit-тестов много — на логику (расчёты, преобразования, reducers);
+- интеграционных — основная масса для React: «пользователь нажал — увидел»;
+- E2E — несколько на главные сценарии (вход, оплата, создание поста).
+
+> Ещё есть ручное тестирование, тесты производительности, скриншотные (visual) тесты. Для старта хватает трёх уровней выше.
+
+---
+
+## 11.3. Инструменты: что актуально сейчас
+
+| Задача | Раньше / часто в старых проектах | Сейчас для проекта на Vite |
+|---|---|---|
+| Запуск тестов + проверки | **Jest**; **Mocha** (запуск) + **Chai** (проверки) | **Vitest** |
+| Тесты React-компонентов | Enzyme (устарел) | **React Testing Library** + `user-event` |
+| Подмена запросов к серверу | `jest.mock(fetch)` руками | **MSW** (Mock Service Worker) |
+| E2E в браузере | **Cypress** | **Playwright** (или Cypress) |
+
+**Почему Vitest, а не Jest.** API почти один в один (`describe`, `it`, `expect`, моки), но Vitest берёт настройки из `vite.config.ts`: TypeScript, JSX, алиасы, SCSS работают без Babel и отдельного конфига. Jest всё ещё встречается во многих проектах — знания переносятся напрямую: `vi.fn()` ↔ `jest.fn()`.
+
+**Mocha + Chai** — исторически важная пара: Mocha запускает тесты, Chai даёт проверки (`expect(x).to.equal(1)`). Сейчас её выбирают редко, но синтаксис узнаваем:
+
+```js
+// Mocha + Chai
+import { expect } from 'chai';
+
+describe('sum', () => {
+  it('складывает', () => {
+    expect(sum(1, 2)).to.equal(3);
+  });
+});
+
+// Jest / Vitest — то же самое
+expect(sum(1, 2)).toBe(3);
+```
+
+**Cypress или Playwright.** Оба запускают настоящий браузер. Playwright сейчас популярнее в новых проектах: бесплатно гоняет тесты параллельно, в Chromium / Firefox / WebKit, быстрее в CI. Cypress удобнее для первого знакомства: наглядный интерфейс с «машиной времени» по шагам. Ниже — пример на обоих.
+
+---
+
+## 11.4. Устанавливаем
+
+```bash
+npm i -D vitest jsdom @testing-library/react @testing-library/dom @testing-library/user-event @testing-library/jest-dom msw
+```
+
+| Пакет | Зачем |
+|---|---|
+| `vitest` | запускает тесты, даёт `describe` / `it` / `expect` / `vi` |
+| `jsdom` | «браузер» внутри Node: `document`, `window`, `localStorage` |
+| `@testing-library/react` | `render`, `screen`, `renderHook` |
+| `@testing-library/user-event` | действия как у пользователя: клик, ввод текста |
+| `@testing-library/jest-dom` | понятные проверки: `toBeInTheDocument()`, `toHaveTextContent()` |
+| `msw` | перехватывает `fetch` и отдаёт заготовленный ответ |
+
+Скрипт в `package.json`:
+
+```json
+"scripts": {
+  "test": "vitest"
+}
+```
+
+`npm test` — режим слежения: тесты перезапускаются при сохранении файла. `npx vitest run` — один прогон (так запускают в CI).
+
+### Конфиг
+
+`vite.config.ts`
+
+```ts
+import react from '@vitejs/plugin-react'
+import { defineConfig } from 'vitest/config'
+
+export default defineConfig({
+  plugins: [react()],
+  test: {
+    environment: 'jsdom', // «браузер» внутри Node
+    setupFiles: ['./src/test/setup.ts'], // выполняется перед каждым файлом тестов
+    include: ['src/**/*.test.{ts,tsx}'],
+  },
+})
+```
+
+> `defineConfig` теперь импортируем из `vitest/config` — он знает про раздел `test`.
+
+### Подготовка перед тестами
+
+`src/test/setup.ts`
+
+```ts
+import '@testing-library/jest-dom/vitest';
+import { cleanup } from '@testing-library/react';
+import { afterAll, afterEach, beforeAll } from 'vitest';
+import { server } from './server';
+
+// MSW перехватывает fetch. Запрос без обработчика — ошибка: так не пропустим «живой» запрос
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
+
+afterEach(() => {
+  cleanup(); // убираем отрисованное из document
+  server.resetHandlers(); // убираем обработчики, добавленные внутри теста
+  localStorage.clear(); // токены одного теста не должны попасть в другой
+});
+
+afterAll(() => server.close());
+```
+
+> В MSW 2 опция называлась `onUnhandledRequest`, в MSW 3 — `onUnhandledFrame`.
+
+---
+
+## 11.5. Анатомия теста
+
+```ts
+describe('что тестируем', () => {      // группа тестов
+  it('что должно происходить', () => {  // один тест (синоним — test)
+    // Arrange — подготовили данные
+    // Act     — выполнили действие
+    // Assert  — проверили результат
+    expect(факт).toBe(ожидание);
+  });
+});
+```
+
+Самые нужные проверки:
+
+| Проверка | Когда |
+|---|---|
+| `toBe(x)` | примитивы: числа, строки, `true` |
+| `toEqual({...})` | объекты и массивы — сравнивает содержимое |
+| `toBeNull()`, `toBeTruthy()` | `null`, «что-то есть» |
+| `toHaveBeenCalledWith(...)` | функцию-шпион вызвали с такими аргументами |
+| `not.` | отрицание: `expect(x).not.toBe(0)` |
+
+Файл теста лежит **рядом** с тем, что тестирует, и называется `*.test.ts(x)`.
+
+---
+
+## 11.6. Модульный тест: функция
+
+Тестируем `buildQs` из главы 7 — чистая функция: на вход данные, на выходе строка. Идеальный кандидат.
+
+`src/shared/build-qs.test.ts`
+
+```ts
+import { describe, expect, it } from 'vitest';
+import { buildQs } from './build-qs';
+
+describe('buildQs', () => {
+  it('без параметров возвращает адрес как есть', () => {
+    expect(buildQs('/posts')).toBe('/posts');
+  });
+
+  it('добавляет параметры через ? и &', () => {
+    expect(buildQs('/posts', { limit: 10, offset: 20 })).toBe('/posts?limit=10&offset=20');
+  });
+
+  it('выбрасывает null, но оставляет 0', () => {
+    expect(buildQs('/posts', { search: null, offset: 0 })).toBe('/posts?offset=0');
+  });
+});
+```
+
+Запускаем `npm test`:
+
+```
+ ✓ src/shared/build-qs.test.ts (3 tests)
+ Test Files  1 passed (1)
+```
+
+**Попробуйте сломать:** в `build-qs.ts` уберите `skipNull: true` — третий тест покраснеет и покажет разницу «ожидали / получили». Верните обратно.
+
+> Что ещё в проекте хорошо тестируется так же: `decodeJwt` / `isTokenExpired`, reducers (`reducer(state, likePostById(1))` — обычная функция), `getServerErrors`. Для времени — `vi.useFakeTimers()` и `vi.setSystemTime(...)`.
+
+---
+
+## 11.7. Тестирование React-компонентов
+
+Главная идея React Testing Library:
+
+> **Тестируем то, что видит пользователь, а не внутренности компонента.**
+
+Не проверяем `useState` и имена классов. Проверяем: «на экране есть кнопка "Войти"», «после клика появилась ошибка». Тогда рефакторинг не ломает тесты, а баги — ломают.
+
+### Как искать элементы
+
+`screen.<запрос>` — ищем по всей странице. В порядке приоритета:
+
+1. `getByRole('button', { name: 'Войти' })` — как видит пользователь и скринридер. **Используйте в первую очередь.**
+2. `getByLabelText('Email')` — поля формы по подписи.
+3. `getByText('Нет аккаунта?')` — обычный текст.
+4. `getByTestId('...')` — крайний случай, если иначе никак.
+
+| Префикс | Не нашёл | Когда |
+|---|---|---|
+| `getBy…` | ошибка | элемент должен быть сейчас |
+| `queryBy…` | `null` | проверить, что элемента **нет** |
+| `findBy…` | ждёт (до 1 с), потом ошибка | элемент появится позже: после запроса, таймера |
+
+### Пример: `ProtectedRoute`
+
+Компоненту нужен роутер. В тестах вместо `BrowserRouter` берём `MemoryRouter`: адрес хранится в памяти, начальный задаём сами.
+
+`src/components/ProtectedRoute/ProtectedRoute.test.tsx`
+
+```tsx
+import { describe, expect, it } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
+import { ProtectedRoute } from './ProtectedRoute';
+
+// Заглушка страницы логина: показывает, откуда нас прислали
+const LoginStub = () => {
+  const location = useLocation();
+  const from = (location.state as { from?: string } | null)?.from;
+  return <h1>Login, from: {from}</h1>;
+};
+
+const renderAt = (route: string, isAllowed: boolean) =>
+  render(
+    <MemoryRouter initialEntries={[route]}>
+      <Routes>
+        <Route element={<ProtectedRoute isAllowed={isAllowed} />}>
+          <Route path="/posts" element={<h1>Секретные посты</h1>} />
+        </Route>
+        <Route path="/login" element={<LoginStub />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+
+describe('ProtectedRoute', () => {
+  it('пускает, если можно', () => {
+    renderAt('/posts', true);
+
+    expect(screen.getByRole('heading', { name: 'Секретные посты' })).toBeInTheDocument();
+  });
+
+  it('гостя отправляет на /login и запоминает адрес вместе с query', () => {
+    renderAt('/posts?search=react', false);
+
+    expect(screen.queryByText('Секретные посты')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading')).toHaveTextContent('Login, from: /posts?search=react');
+  });
+});
+```
+
+Второй тест проверяет баг T10 из `BUGS.md` (терялся `?search=...`). Такой тест называют **регрессионным**: баг починили — тест не даст ему вернуться.
+
+---
+
+## 11.8. Интеграционный тест: страница + store + запрос
+
+`LoginPage` использует Redux, RTK Query, `AuthProvider` и роутер. Отрисовать её «голой» не получится — нужны те же провайдеры, что в `main.tsx`.
+
+### Свой store на каждый тест
+
+Если все тесты делят один `store`, лайки и кэш запросов «перетекают» из теста в тест. Поэтому в `store.ts` делаем фабрику:
+
+`src/store/store.ts`
+
+```ts
+// логгер только при разработке и не в тестах — иначе он засыпет вывод Vitest
+const useLogger = import.meta.env.DEV && import.meta.env.MODE !== 'test';
+
+// Фабрика: каждый вызов — новый store. Приложению нужен один, тестам — свой на каждый тест
+export const setupStore = () => configureStore({
+  reducer: {
+    selectedPost: selectedPostReducer,
+    fetchedPosts: postsReducer,
+    [baseApi.reducerPath]: baseApi.reducer
+  },
+  middleware: (getDefaultMiddleware) =>
+    getDefaultMiddleware().concat(baseApi.middleware, ...(useLogger ? [logger] : [])),
+})
+
+export const store = setupStore();
+
+export type AppStore = ReturnType<typeof setupStore>
+export type RootState = ReturnType<AppStore['getState']>
+export type AppDispatch = AppStore['dispatch']
+```
+
+### Помощник `renderWithProviders`
+
+`src/test/render.tsx`
+
+```tsx
+import type { ReactNode } from 'react';
+import { render } from '@testing-library/react';
+import { Provider } from 'react-redux';
+import { MemoryRouter } from 'react-router';
+import { setupStore } from '../store/store';
+import { AuthProvider } from '../context/AuthContext';
+
+interface Options {
+  route?: string; // с какого адреса «открыта» страница
+  store?: ReturnType<typeof setupStore>;
+}
+
+export const renderWithProviders = (ui: ReactNode, { route = '/', store = setupStore() }: Options = {}) => ({
+  store,
+  ...render(
+    <Provider store={store}>
+      <MemoryRouter initialEntries={[route]}>
+        <AuthProvider>{ui}</AuthProvider>
+      </MemoryRouter>
+    </Provider>,
+  ),
+});
+```
+
+### Подменяем сервер: MSW
+
+В тестах **не ходим на настоящий сервер**: он может лежать, данные на нём меняются, а тест должен давать один и тот же результат. MSW перехватывает `fetch` и отвечает тем, что мы скажем. Компонент и RTK Query ничего не замечают.
+
+`src/test/server.ts`
+
+```ts
+import { setupServer } from 'msw/node';
+import { http, HttpResponse } from 'msw';
+
+export const API = 'https://studapi.teachmeskills.by';
+
+// Обработчики «по умолчанию» — общие для всех тестов
+export const handlers = [
+  http.get(`${API}/blog/posts/`, () =>
+    HttpResponse.json({ count: 0, next: null, previous: null, results: [] }),
+  ),
+];
+
+export const server = setupServer(...handlers);
+```
+
+### Тест
+
+`src/pages/LoginPage/LoginPage.test.tsx`
+
+```tsx
+import { describe, expect, it } from 'vitest';
+import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw';
+import { LoginPage } from '.';
+import { API, server } from '../../test/server';
+import { renderWithProviders } from '../../test/render';
+
+describe('LoginPage', () => {
+  it('неверный пароль — показывает ошибку', async () => {
+    // сервер «ответит» 401 — настоящий запрос не уходит
+    server.use(
+      http.post(`${API}/auth/jwt/create/`, () =>
+        HttpResponse.json({ detail: 'No active account' }, { status: 401 }),
+      ),
+    );
+
+    const user = userEvent.setup();
+    renderWithProviders(<LoginPage />, { route: '/login' });
+
+    await user.clear(screen.getByLabelText('Пароль'));
+    await user.type(screen.getByLabelText('Пароль'), 'wrong');
+    await user.click(screen.getByRole('button', { name: 'Войти' }));
+
+    // findBy* ждёт, пока элемент появится
+    expect(await screen.findByRole('alert')).toHaveTextContent('Неверный email или пароль');
+  });
+});
+```
+
+Что здесь проверено одним тестом: форма → `useAuthJwtCreateCreateMutation` → `baseApi` (на `/auth/jwt/` не пытается обновлять токен, баг T4) → `isError` → `<Alert>` на экране.
+
+> **Задание.** Напишите тест успешного входа: MSW отвечает `{ access, refresh }`, после клика страница уходит на `/`. Подсказка: `AuthProvider` проверяет срок `refresh`, поэтому токен нужен «настоящего» вида — `header.<base64url(JSON с exp)>.signature`.
+
+---
+
+## 11.9. Моки: `vi.fn` и `vi.spyOn`
+
+**Мок** — подделка, которая стоит вместо настоящей функции и запоминает, как её вызвали.
+
+```ts
+import { vi, expect, it } from 'vitest';
+import { AUTH_CHANGE_EVENT, tokens } from './tokens';
+
+it('save сообщает приложению, что токены поменялись', () => {
+  const listener = vi.fn(); // функция-«шпион»
+  window.addEventListener(AUTH_CHANGE_EVENT, listener);
+
+  tokens.save('acc', 'ref');
+
+  expect(listener).toHaveBeenCalledTimes(1);
+});
+
+// spyOn — следим за существующим методом (и можем подменить ответ)
+const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+// ... кликаем Delete в DeleteButton ...
+expect(confirm).toHaveBeenCalledWith('Удалить пост?');
+```
+
+> Не увлекайтесь моками: чем больше подделано, тем меньше тест говорит о настоящем приложении. Сеть — подменяем через MSW, а свои компоненты и store — используем настоящие.
+
+---
+
+## 11.10. E2E: Playwright
+
+E2E-тест открывает **собранное приложение в настоящем браузере** и действует как пользователь. Здесь проверяется то, чего не видит jsdom: настоящая вёрстка, роутинг по адресной строке, `localStorage` браузера.
+
+```bash
+npm init playwright@latest   # спросит папку (e2e) и скачает браузеры
+```
+
+`playwright.config.ts` (главное)
+
+```ts
+import { defineConfig } from '@playwright/test';
+
+export default defineConfig({
+  testDir: './e2e',
+  use: { baseURL: 'http://localhost:5173' },
+  // Playwright сам запустит dev-сервер перед тестами
+  webServer: { command: 'npm run dev', url: 'http://localhost:5173', reuseExistingServer: true },
+});
+```
+
+`e2e/auth.spec.ts`
+
+```ts
+import { test, expect } from '@playwright/test';
+
+test('гость попадает на вход при открытии постов', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Посты' }).click();
+
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByRole('heading', { name: 'Вход' })).toBeVisible();
+});
+
+test('неверный пароль', async ({ page }) => {
+  // подменяем ответ сервера прямо в браузере
+  await page.route('**/auth/jwt/create/', (route) =>
+    route.fulfill({ status: 401, json: { detail: 'No active account' } }),
+  );
+
+  await page.goto('/login');
+  await page.getByLabel('Пароль').fill('wrong');
+  await page.getByRole('button', { name: 'Войти' }).click();
+
+  await expect(page.getByRole('alert')).toContainText('Неверный email или пароль');
+});
+```
+
+```bash
+npx playwright test        # прогон в фоне
+npx playwright test --ui   # окно с шагами, снимками и «машиной времени»
+```
+
+> Запросы к серверу в E2E можно оставить настоящими (тестовый стенд и тестовый пользователь) или подменить через `page.route`, как выше. Настоящие — ближе к правде, подменённые — стабильнее.
+
+---
+
+## 11.11. E2E: Cypress
+
+Тот же сценарий на Cypress — для сравнения. Идеи те же, синтаксис — цепочки команд:
+
+```bash
+npm i -D cypress
+npx cypress open   # мастер создаст cypress.config.ts и папку cypress/
+```
+
+`cypress/e2e/auth.cy.ts`
+
+```ts
+describe('Авторизация', () => {
+  it('гость попадает на вход при открытии постов', () => {
+    cy.visit('http://localhost:5173/');
+    cy.contains('a', 'Посты').click();
+
+    cy.location('pathname').should('eq', '/login');
+    cy.contains('h4', 'Вход').should('be.visible');
+  });
+
+  it('неверный пароль', () => {
+    cy.intercept('POST', '**/auth/jwt/create/', {
+      statusCode: 401,
+      body: { detail: 'No active account' },
+    });
+
+    cy.visit('http://localhost:5173/login');
+    cy.get('input[type=password]').clear().type('wrong');
+    cy.contains('button', 'Войти').click();
+
+    cy.get('[role=alert]').should('contain', 'Неверный email или пароль');
+  });
+});
+```
+
+| | Playwright | Cypress |
+|---|---|---|
+| Синтаксис | `async/await` | цепочки `cy.…`, ждёт сам |
+| Браузеры | Chromium, Firefox, WebKit (Safari) | Chromium-семейство, Firefox |
+| Параллельно | из коробки, бесплатно | через платный Cloud или сторонние решения |
+| Отладка | `--ui`, trace viewer | интерактивный раннер с «машиной времени» |
+| Подмена запросов | `page.route` | `cy.intercept` |
+
+Перед запуском Cypress dev-сервер (`npm run dev`) должен работать в соседнем терминале.
+
+---
+
+## 11.12. Проверяем
+
+1. `npm test` — в терминале 3 файла, 6 тестов, всё зелёное. Vitest остаётся в режиме слежения.
+2. В `ProtectedRoute.tsx` замените `location.pathname + location.search` на `location.pathname` и сохраните — тест «запоминает адрес вместе с query» покраснел. Верните.
+3. В `LoginPage` удалите строку `{isError && <Alert ...>}` — тест `LoginPage` упадёт по таймауту `findByRole`. Верните.
+4. В `src/test/server.ts` временно уберите обработчик `/blog/posts/` и отрисуйте в тесте `HomePage` — MSW сообщит о запросе без обработчика. Так тесты никогда не стучатся на настоящий сервер.
+
+---
+
+## 11.13. Итоговая структура
+
+```
+vite.config.ts                       # + раздел test: jsdom, setupFiles
+package.json                         # + "test": "vitest", devDependencies
+src/
+├── test/
+│   ├── setup.ts                     # jest-dom, MSW listen/reset/close, cleanup
+│   ├── server.ts                    # MSW: адрес API и обработчики по умолчанию
+│   └── render.tsx                   # renderWithProviders: store + MemoryRouter + AuthProvider
+├── store/
+│   └── store.ts                     # setupStore() — новый store для каждого теста
+├── shared/
+│   └── build-qs.test.ts             # unit
+├── components/ProtectedRoute/
+│   └── ProtectedRoute.test.tsx      # компонент + роутер
+└── pages/LoginPage/
+    └── LoginPage.test.tsx           # интеграция: страница + Redux + RTK Query + MSW
+```
+
+---
+
+## 11.14. Частые ошибки
+
+- **Тестируем реализацию, а не поведение** — проверяем `useState` или CSS-классы. Любой рефакторинг ломает тесты, хотя для пользователя ничего не изменилось.
+- **`getBy` для элемента, который появится после запроса** — тест падает сразу. Нужен `findBy` (и `await`).
+- **`getBy` для проверки, что элемента нет** — он бросает ошибку. Для «нет» — `queryBy… + not.toBeInTheDocument()`.
+- **Забыли `await` перед `user.click` / `findBy`** — тест проходит «случайно» или падает через раз.
+- **Один store на все тесты** — состояние из прошлого теста влияет на следующий. `setupStore()` в каждом тесте.
+- **Тест ходит на настоящий сервер** — сегодня зелёный, завтра красный, потому что кто-то удалил пост. Сеть — через MSW.
+- **`BrowserRouter` в тестах** — адрес не задать. Берём `MemoryRouter initialEntries={['/login']}`.
+- **Тест, который никогда не падал** — возможно, он ничего не проверяет. Сломайте код и убедитесь, что тест покраснел.
+- **E2E на всё подряд** — медленно и хрупко. Логику — unit, экраны — интеграционные, E2E — только главные сценарии.

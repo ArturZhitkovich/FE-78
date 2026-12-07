@@ -648,6 +648,23 @@ details.solution[open] > summary { border-bottom: 1px solid var(--line); margin-
       <li><a href="#c-structure"><span>10.8</span>Структура</a></li>
       <li><a href="#c-mistakes"><span>10.9</span>Частые ошибки</a></li>
     </ol>
+    <p class="toc-group">Глава 11 · Тестирование</p>
+    <ol>
+      <li><a href="#d-why"><span>11.1</span>Зачем нужны тесты</a></li>
+      <li><a href="#d-levels"><span>11.2</span>Уровни тестирования</a></li>
+      <li><a href="#d-tools"><span>11.3</span>Инструменты</a></li>
+      <li><a href="#d-install"><span>11.4</span>Устанавливаем Vitest</a></li>
+      <li><a href="#d-anatomy"><span>11.5</span>Анатомия теста</a></li>
+      <li><a href="#d-unit"><span>11.6</span>Модульный тест</a></li>
+      <li><a href="#d-react"><span>11.7</span>Тесты компонентов</a></li>
+      <li><a href="#d-integration"><span>11.8</span>Интеграционный тест</a></li>
+      <li><a href="#d-mocks"><span>11.9</span>Моки</a></li>
+      <li><a href="#d-playwright"><span>11.10</span>E2E: Playwright</a></li>
+      <li><a href="#d-cypress"><span>11.11</span>E2E: Cypress</a></li>
+      <li><a href="#d-check"><span>11.12</span>Проверяем</a></li>
+      <li><a href="#d-structure"><span>11.13</span>Структура</a></li>
+      <li><a href="#d-mistakes"><span>11.14</span>Частые ошибки</a></li>
+    </ol>
   </nav>
 
   <main>
@@ -6726,6 +6743,463 @@ src/
         <li><b><code>URL.createObjectURL</code> без <code>revokeObjectURL</code></b>Каждая ссылка держит файл в памяти до закрытия вкладки.</li>
       </ul>
     </section>
+    <header class="chapter" id="ch11">
+      <p class="eyebrow">Глава 11</p>
+      <h2 class="chapter-title">Основы тестирования</h2>
+      <p>Зачем нужны тесты и какие бывают уровни тестирования. Разбираем инструменты (Jest, Mocha + Chai, Vitest), тестируем функции и React-компоненты через React Testing Library, подменяем сервер через MSW и пишем E2E-тесты на Playwright и Cypress.</p>
+    </header>
+    <section id="d-why">
+      <div class="step-head"><span class="step-num">11.1</span><h2>Зачем нужны тесты</h2></div>
+      <p>Мы поправили одну функцию — и сломалась страница, которую никто не открывал. Это <b>регрессия</b>: старое перестало работать из-за нового кода. Проверять всё руками после каждой правки долго, и что-то обязательно пропустишь.</p>
+      <p><b>Тест</b> — код, который запускает наш код и проверяет результат. Что дают тесты:</p>
+      <ul>
+        <li><b>Ловят регрессии.</b> Сломали — тест покраснел сразу, а не через неделю у пользователя.</li>
+        <li><b>Смелость менять код.</b> Рефакторинг без тестов — «вроде работает». С тестами — «работает, проверено».</li>
+        <li><b>Документация.</b> <code>it('гостя отправляет на /login')</code> объясняет поведение лучше комментария.</li>
+        <li><b>Лучше код.</b> Функцию, которую трудно протестировать, обычно и использовать неудобно.</li>
+      </ul>
+      <div class="note"><span class="note-label">Подсказка</span><p>Тесты не доказывают, что ошибок нет. Они доказывают, что <b>проверенные сценарии</b> работают.</p></div>
+    </section>
+    <section id="d-levels">
+      <div class="step-head"><span class="step-num">11.2</span><h2>Уровни тестирования</h2></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Уровень</th><th>Что проверяет</th><th>Пример в нашем проекте</th><th>Скорость</th></tr></thead>
+        <tbody>
+          <tr><td><b>Статический</b></td><td>Опечатки и типы — без запуска</td><td>TypeScript, ESLint</td><td>мгновенно</td></tr>
+          <tr><td><b>Модульный (unit)</b></td><td>Одну функцию, хук, reducer отдельно</td><td><code>buildQs</code>, <code>postsSlice</code></td><td>миллисекунды</td></tr>
+          <tr><td><b>Интеграционный</b></td><td>Несколько частей вместе: компонент + store + роутер + запрос</td><td><code>LoginPage</code> + Redux + RTK Query</td><td>~секунда</td></tr>
+          <tr><td><b>E2E (end-to-end)</b></td><td>Всё приложение в настоящем браузере, как пользователь</td><td>«вошёл → открыл посты → создал пост»</td><td>секунды</td></tr>
+        </tbody>
+      </table></div>
+      <p>Чем выше уровень, тем тест <b>ближе к реальности</b>, но <b>медленнее и капризнее</b>. Поэтому:</p>
+      <ul>
+        <li>unit-тестов много — на логику (расчёты, преобразования, reducers);</li>
+        <li>интеграционных — основная масса для React: «пользователь нажал — увидел»;</li>
+        <li>E2E — несколько на главные сценарии (вход, оплата, создание поста).</li>
+      </ul>
+      <div class="note"><span class="note-label">Подсказка</span><p>Ещё есть ручное тестирование, тесты производительности, скриншотные (visual) тесты. Для старта хватает трёх уровней выше.</p></div>
+    </section>
+    <section id="d-tools">
+      <div class="step-head"><span class="step-num">11.3</span><h2>Инструменты: что актуально сейчас</h2></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Задача</th><th>Раньше / часто в старых проектах</th><th>Сейчас для проекта на Vite</th></tr></thead>
+        <tbody>
+          <tr><td>Запуск тестов + проверки</td><td><b>Jest</b>; <b>Mocha</b> (запуск) + <b>Chai</b> (проверки)</td><td><b>Vitest</b></td></tr>
+          <tr><td>Тесты React-компонентов</td><td>Enzyme (устарел)</td><td><b>React Testing Library</b> + <code>user-event</code></td></tr>
+          <tr><td>Подмена запросов к серверу</td><td><code>jest.mock(fetch)</code> руками</td><td><b>MSW</b> (Mock Service Worker)</td></tr>
+          <tr><td>E2E в браузере</td><td><b>Cypress</b></td><td><b>Playwright</b> (или Cypress)</td></tr>
+        </tbody>
+      </table></div>
+      <p><b>Почему Vitest, а не Jest.</b> API почти один в один (<code>describe</code>, <code>it</code>, <code>expect</code>, моки), но Vitest берёт настройки из <code>vite.config.ts</code>: TypeScript, JSX, алиасы, SCSS работают без Babel и отдельного конфига. Jest всё ещё встречается во многих проектах — знания переносятся напрямую: <code>vi.fn()</code> ↔ <code>jest.fn()</code>.</p>
+      <p><b>Mocha + Chai</b> — исторически важная пара: Mocha запускает тесты, Chai даёт проверки (<code>expect(x).to.equal(1)</code>). Сейчас её выбирают редко, но синтаксис узнаваем:</p>
+      <div class="code"><div class="code-head"><span class="file">Пример</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-javascript">// Mocha + Chai
+import { expect } from 'chai';
+
+describe('sum', () =&gt; {
+  it('складывает', () =&gt; {
+    expect(sum(1, 2)).to.equal(3);
+  });
+});
+
+// Jest / Vitest — то же самое
+expect(sum(1, 2)).toBe(3);</code></pre></div>
+      <p><b>Cypress или Playwright.</b> Оба запускают настоящий браузер. Playwright сейчас популярнее в новых проектах: бесплатно гоняет тесты параллельно, в Chromium / Firefox / WebKit, быстрее в CI. Cypress удобнее для первого знакомства: наглядный интерфейс с «машиной времени» по шагам. Ниже — пример на обоих.</p>
+    </section>
+    <section id="d-install">
+      <div class="step-head"><span class="step-num">11.4</span><h2>Устанавливаем</h2></div>
+      <div class="code"><div class="code-head"><span class="file">Терминал</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-bash">npm i -D vitest jsdom @testing-library/react @testing-library/dom @testing-library/user-event @testing-library/jest-dom msw</code></pre></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Пакет</th><th>Зачем</th></tr></thead>
+        <tbody>
+          <tr><td><code>vitest</code></td><td>запускает тесты, даёт <code>describe</code> / <code>it</code> / <code>expect</code> / <code>vi</code></td></tr>
+          <tr><td><code>jsdom</code></td><td>«браузер» внутри Node: <code>document</code>, <code>window</code>, <code>localStorage</code></td></tr>
+          <tr><td><code>@testing-library/react</code></td><td><code>render</code>, <code>screen</code>, <code>renderHook</code></td></tr>
+          <tr><td><code>@testing-library/user-event</code></td><td>действия как у пользователя: клик, ввод текста</td></tr>
+          <tr><td><code>@testing-library/jest-dom</code></td><td>понятные проверки: <code>toBeInTheDocument()</code>, <code>toHaveTextContent()</code></td></tr>
+          <tr><td><code>msw</code></td><td>перехватывает <code>fetch</code> и отдаёт заготовленный ответ</td></tr>
+        </tbody>
+      </table></div>
+      <p>Скрипт в <code>package.json</code>:</p>
+      <div class="code"><div class="code-head"><span class="file">package.json</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-json">"scripts": {
+  "test": "vitest"
+}</code></pre></div>
+      <p><code>npm test</code> — режим слежения: тесты перезапускаются при сохранении файла. <code>npx vitest run</code> — один прогон (так запускают в CI).</p>
+      <h3>Конфиг</h3>
+      <div class="code"><div class="code-head"><span class="file">vite.config.ts</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-ts">import react from '@vitejs/plugin-react'
+import { defineConfig } from 'vitest/config'
+
+export default defineConfig({
+  plugins: [react()],
+  test: {
+    environment: 'jsdom', // «браузер» внутри Node
+    setupFiles: ['./src/test/setup.ts'], // выполняется перед каждым файлом тестов
+    include: ['src/**/*.test.{ts,tsx}'],
+  },
+})</code></pre></div>
+      <div class="note"><span class="note-label">Подсказка</span><p><code>defineConfig</code> теперь импортируем из <code>vitest/config</code> — он знает про раздел <code>test</code>.</p></div>
+      <h3>Подготовка перед тестами</h3>
+      <div class="code"><div class="code-head"><span class="file">src/test/setup.ts</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-ts">import '@testing-library/jest-dom/vitest';
+import { cleanup } from '@testing-library/react';
+import { afterAll, afterEach, beforeAll } from 'vitest';
+import { server } from './server';
+
+// MSW перехватывает fetch. Запрос без обработчика — ошибка: так не пропустим «живой» запрос
+beforeAll(() =&gt; server.listen({ onUnhandledFrame: 'error' }));
+
+afterEach(() =&gt; {
+  cleanup(); // убираем отрисованное из document
+  server.resetHandlers(); // убираем обработчики, добавленные внутри теста
+  localStorage.clear(); // токены одного теста не должны попасть в другой
+});
+
+afterAll(() =&gt; server.close());</code></pre></div>
+      <div class="note"><span class="note-label">Подсказка</span><p>В MSW 2 опция называлась <code>onUnhandledRequest</code>, в MSW 3 — <code>onUnhandledFrame</code>.</p></div>
+    </section>
+    <section id="d-anatomy">
+      <div class="step-head"><span class="step-num">11.5</span><h2>Анатомия теста</h2></div>
+      <div class="code"><div class="code-head"><span class="file">Пример</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-ts">describe('что тестируем', () =&gt; {      // группа тестов
+  it('что должно происходить', () =&gt; {  // один тест (синоним — test)
+    // Arrange — подготовили данные
+    // Act     — выполнили действие
+    // Assert  — проверили результат
+    expect(факт).toBe(ожидание);
+  });
+});</code></pre></div>
+      <p>Самые нужные проверки:</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Проверка</th><th>Когда</th></tr></thead>
+        <tbody>
+          <tr><td><code>toBe(x)</code></td><td>примитивы: числа, строки, <code>true</code></td></tr>
+          <tr><td><code>toEqual({...})</code></td><td>объекты и массивы — сравнивает содержимое</td></tr>
+          <tr><td><code>toBeNull()</code>, <code>toBeTruthy()</code></td><td><code>null</code>, «что-то есть»</td></tr>
+          <tr><td><code>toHaveBeenCalledWith(...)</code></td><td>функцию-шпион вызвали с такими аргументами</td></tr>
+          <tr><td><code>not.</code></td><td>отрицание: <code>expect(x).not.toBe(0)</code></td></tr>
+        </tbody>
+      </table></div>
+      <p>Файл теста лежит <b>рядом</b> с тем, что тестирует, и называется <code>*.test.ts(x)</code>.</p>
+    </section>
+    <section id="d-unit">
+      <div class="step-head"><span class="step-num">11.6</span><h2>Модульный тест: функция</h2></div>
+      <p>Тестируем <code>buildQs</code> из главы 7 — чистая функция: на вход данные, на выходе строка. Идеальный кандидат.</p>
+      <div class="code"><div class="code-head"><span class="file">src/shared/build-qs.test.ts</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-ts">import { describe, expect, it } from 'vitest';
+import { buildQs } from './build-qs';
+
+describe('buildQs', () =&gt; {
+  it('без параметров возвращает адрес как есть', () =&gt; {
+    expect(buildQs('/posts')).toBe('/posts');
+  });
+
+  it('добавляет параметры через ? и &amp;', () =&gt; {
+    expect(buildQs('/posts', { limit: 10, offset: 20 })).toBe('/posts?limit=10&amp;offset=20');
+  });
+
+  it('выбрасывает null, но оставляет 0', () =&gt; {
+    expect(buildQs('/posts', { search: null, offset: 0 })).toBe('/posts?offset=0');
+  });
+});</code></pre></div>
+      <p>Запускаем <code>npm test</code>:</p>
+      <div class="code"><div class="code-head"><span class="file">Вывод</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none"> ✓ src/shared/build-qs.test.ts (3 tests)
+ Test Files  1 passed (1)</code></pre></div>
+      <p><b>Попробуйте сломать:</b> в <code>build-qs.ts</code> уберите <code>skipNull: true</code> — третий тест покраснеет и покажет разницу «ожидали / получили». Верните обратно.</p>
+      <div class="note"><span class="note-label">Подсказка</span><p>Что ещё в проекте хорошо тестируется так же: <code>decodeJwt</code> / <code>isTokenExpired</code>, reducers (<code>reducer(state, likePostById(1))</code> — обычная функция), <code>getServerErrors</code>. Для времени — <code>vi.useFakeTimers()</code> и <code>vi.setSystemTime(...)</code>.</p></div>
+    </section>
+    <section id="d-react">
+      <div class="step-head"><span class="step-num">11.7</span><h2>Тестирование React-компонентов</h2></div>
+      <p>Главная идея React Testing Library:</p>
+      <div class="note"><span class="note-label">Подсказка</span><p><b>Тестируем то, что видит пользователь, а не внутренности компонента.</b></p></div>
+      <p>Не проверяем <code>useState</code> и имена классов. Проверяем: «на экране есть кнопка "Войти"», «после клика появилась ошибка». Тогда рефакторинг не ломает тесты, а баги — ломают.</p>
+      <h3>Как искать элементы</h3>
+      <p><code>screen.&lt;запрос&gt;</code> — ищем по всей странице. В порядке приоритета:</p>
+      <ol class="rules">
+        <li><code>getByRole('button', { name: 'Войти' })</code> — как видит пользователь и скринридер. <b>Используйте в первую очередь.</b></li>
+        <li><code>getByLabelText('Email')</code> — поля формы по подписи.</li>
+        <li><code>getByText('Нет аккаунта?')</code> — обычный текст.</li>
+        <li><code>getByTestId('...')</code> — крайний случай, если иначе никак.</li>
+      </ol>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Префикс</th><th>Не нашёл</th><th>Когда</th></tr></thead>
+        <tbody>
+          <tr><td><code>getBy…</code></td><td>ошибка</td><td>элемент должен быть сейчас</td></tr>
+          <tr><td><code>queryBy…</code></td><td><code>null</code></td><td>проверить, что элемента <b>нет</b></td></tr>
+          <tr><td><code>findBy…</code></td><td>ждёт (до 1 с), потом ошибка</td><td>элемент появится позже: после запроса, таймера</td></tr>
+        </tbody>
+      </table></div>
+      <h3>Пример: <code>ProtectedRoute</code></h3>
+      <p>Компоненту нужен роутер. В тестах вместо <code>BrowserRouter</code> берём <code>MemoryRouter</code>: адрес хранится в памяти, начальный задаём сами.</p>
+      <div class="code"><div class="code-head"><span class="file">src/components/ProtectedRoute/ProtectedRoute.test.tsx</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-tsx">import { describe, expect, it } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
+import { ProtectedRoute } from './ProtectedRoute';
+
+// Заглушка страницы логина: показывает, откуда нас прислали
+const LoginStub = () =&gt; {
+  const location = useLocation();
+  const from = (location.state as { from?: string } | null)?.from;
+  return &lt;h1&gt;Login, from: {from}&lt;/h1&gt;;
+};
+
+const renderAt = (route: string, isAllowed: boolean) =&gt;
+  render(
+    &lt;MemoryRouter initialEntries={[route]}&gt;
+      &lt;Routes&gt;
+        &lt;Route element={&lt;ProtectedRoute isAllowed={isAllowed} /&gt;}&gt;
+          &lt;Route path="/posts" element={&lt;h1&gt;Секретные посты&lt;/h1&gt;} /&gt;
+        &lt;/Route&gt;
+        &lt;Route path="/login" element={&lt;LoginStub /&gt;} /&gt;
+      &lt;/Routes&gt;
+    &lt;/MemoryRouter&gt;,
+  );
+
+describe('ProtectedRoute', () =&gt; {
+  it('пускает, если можно', () =&gt; {
+    renderAt('/posts', true);
+
+    expect(screen.getByRole('heading', { name: 'Секретные посты' })).toBeInTheDocument();
+  });
+
+  it('гостя отправляет на /login и запоминает адрес вместе с query', () =&gt; {
+    renderAt('/posts?search=react', false);
+
+    expect(screen.queryByText('Секретные посты')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading')).toHaveTextContent('Login, from: /posts?search=react');
+  });
+});</code></pre></div>
+      <p>Второй тест проверяет баг T10 из <code>BUGS.md</code> (терялся <code>?search=...</code>). Такой тест называют <b>регрессионным</b>: баг починили — тест не даст ему вернуться.</p>
+    </section>
+    <section id="d-integration">
+      <div class="step-head"><span class="step-num">11.8</span><h2>Интеграционный тест: страница + store + запрос</h2></div>
+      <p><code>LoginPage</code> использует Redux, RTK Query, <code>AuthProvider</code> и роутер. Отрисовать её «голой» не получится — нужны те же провайдеры, что в <code>main.tsx</code>.</p>
+      <h3>Свой store на каждый тест</h3>
+      <p>Если все тесты делят один <code>store</code>, лайки и кэш запросов «перетекают» из теста в тест. Поэтому в <code>store.ts</code> делаем фабрику:</p>
+      <div class="code"><div class="code-head"><span class="file">src/store/store.ts</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-ts">// логгер только при разработке и не в тестах — иначе он засыпет вывод Vitest
+const useLogger = import.meta.env.DEV &amp;&amp; import.meta.env.MODE !== 'test';
+
+// Фабрика: каждый вызов — новый store. Приложению нужен один, тестам — свой на каждый тест
+export const setupStore = () =&gt; configureStore({
+  reducer: {
+    selectedPost: selectedPostReducer,
+    fetchedPosts: postsReducer,
+    [baseApi.reducerPath]: baseApi.reducer
+  },
+  middleware: (getDefaultMiddleware) =&gt;
+    getDefaultMiddleware().concat(baseApi.middleware, ...(useLogger ? [logger] : [])),
+})
+
+export const store = setupStore();
+
+export type AppStore = ReturnType&lt;typeof setupStore&gt;
+export type RootState = ReturnType&lt;AppStore['getState']&gt;
+export type AppDispatch = AppStore['dispatch']</code></pre></div>
+      <h3>Помощник <code>renderWithProviders</code></h3>
+      <div class="code"><div class="code-head"><span class="file">src/test/render.tsx</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-tsx">import type { ReactNode } from 'react';
+import { render } from '@testing-library/react';
+import { Provider } from 'react-redux';
+import { MemoryRouter } from 'react-router';
+import { setupStore } from '../store/store';
+import { AuthProvider } from '../context/AuthContext';
+
+interface Options {
+  route?: string; // с какого адреса «открыта» страница
+  store?: ReturnType&lt;typeof setupStore&gt;;
+}
+
+export const renderWithProviders = (ui: ReactNode, { route = '/', store = setupStore() }: Options = {}) =&gt; ({
+  store,
+  ...render(
+    &lt;Provider store={store}&gt;
+      &lt;MemoryRouter initialEntries={[route]}&gt;
+        &lt;AuthProvider&gt;{ui}&lt;/AuthProvider&gt;
+      &lt;/MemoryRouter&gt;
+    &lt;/Provider&gt;,
+  ),
+});</code></pre></div>
+      <h3>Подменяем сервер: MSW</h3>
+      <p>В тестах <b>не ходим на настоящий сервер</b>: он может лежать, данные на нём меняются, а тест должен давать один и тот же результат. MSW перехватывает <code>fetch</code> и отвечает тем, что мы скажем. Компонент и RTK Query ничего не замечают.</p>
+      <div class="code"><div class="code-head"><span class="file">src/test/server.ts</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-ts">import { setupServer } from 'msw/node';
+import { http, HttpResponse } from 'msw';
+
+export const API = 'https://studapi.teachmeskills.by';
+
+// Обработчики «по умолчанию» — общие для всех тестов
+export const handlers = [
+  http.get(`${API}/blog/posts/`, () =&gt;
+    HttpResponse.json({ count: 0, next: null, previous: null, results: [] }),
+  ),
+];
+
+export const server = setupServer(...handlers);</code></pre></div>
+      <h3>Тест</h3>
+      <div class="code"><div class="code-head"><span class="file">src/pages/LoginPage/LoginPage.test.tsx</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-tsx">import { describe, expect, it } from 'vitest';
+import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw';
+import { LoginPage } from '.';
+import { API, server } from '../../test/server';
+import { renderWithProviders } from '../../test/render';
+
+describe('LoginPage', () =&gt; {
+  it('неверный пароль — показывает ошибку', async () =&gt; {
+    // сервер «ответит» 401 — настоящий запрос не уходит
+    server.use(
+      http.post(`${API}/auth/jwt/create/`, () =&gt;
+        HttpResponse.json({ detail: 'No active account' }, { status: 401 }),
+      ),
+    );
+
+    const user = userEvent.setup();
+    renderWithProviders(&lt;LoginPage /&gt;, { route: '/login' });
+
+    await user.clear(screen.getByLabelText('Пароль'));
+    await user.type(screen.getByLabelText('Пароль'), 'wrong');
+    await user.click(screen.getByRole('button', { name: 'Войти' }));
+
+    // findBy* ждёт, пока элемент появится
+    expect(await screen.findByRole('alert')).toHaveTextContent('Неверный email или пароль');
+  });
+});</code></pre></div>
+      <p>Что здесь проверено одним тестом: форма → <code>useAuthJwtCreateCreateMutation</code> → <code>baseApi</code> (на <code>/auth/jwt/</code> не пытается обновлять токен, баг T4) → <code>isError</code> → <code>&lt;Alert&gt;</code> на экране.</p>
+      <div class="note"><span class="note-label">Задание</span><p>Напишите тест успешного входа: MSW отвечает <code>{ access, refresh }</code>, после клика страница уходит на <code>/</code>. Подсказка: <code>AuthProvider</code> проверяет срок <code>refresh</code>, поэтому токен нужен «настоящего» вида — <code>header.&lt;base64url(JSON с exp)&gt;.signature</code>.</p></div>
+    </section>
+    <section id="d-mocks">
+      <div class="step-head"><span class="step-num">11.9</span><h2>Моки: <code>vi.fn</code> и <code>vi.spyOn</code></h2></div>
+      <p><b>Мок</b> — подделка, которая стоит вместо настоящей функции и запоминает, как её вызвали.</p>
+      <div class="code"><div class="code-head"><span class="file">Пример</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-ts">import { vi, expect, it } from 'vitest';
+import { AUTH_CHANGE_EVENT, tokens } from './tokens';
+
+it('save сообщает приложению, что токены поменялись', () =&gt; {
+  const listener = vi.fn(); // функция-«шпион»
+  window.addEventListener(AUTH_CHANGE_EVENT, listener);
+
+  tokens.save('acc', 'ref');
+
+  expect(listener).toHaveBeenCalledTimes(1);
+});
+
+// spyOn — следим за существующим методом (и можем подменить ответ)
+const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+// ... кликаем Delete в DeleteButton ...
+expect(confirm).toHaveBeenCalledWith('Удалить пост?');</code></pre></div>
+      <div class="note"><span class="note-label">Подсказка</span><p>Не увлекайтесь моками: чем больше подделано, тем меньше тест говорит о настоящем приложении. Сеть — подменяем через MSW, а свои компоненты и store — используем настоящие.</p></div>
+    </section>
+    <section id="d-playwright">
+      <div class="step-head"><span class="step-num">11.10</span><h2>E2E: Playwright</h2></div>
+      <p>E2E-тест открывает <b>собранное приложение в настоящем браузере</b> и действует как пользователь. Здесь проверяется то, чего не видит jsdom: настоящая вёрстка, роутинг по адресной строке, <code>localStorage</code> браузера.</p>
+      <div class="code"><div class="code-head"><span class="file">Терминал</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-bash">npm init playwright@latest   # спросит папку (e2e) и скачает браузеры</code></pre></div>
+      <div class="code"><div class="code-head"><span class="file">playwright.config.ts</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-ts">import { defineConfig } from '@playwright/test';
+
+export default defineConfig({
+  testDir: './e2e',
+  use: { baseURL: 'http://localhost:5173' },
+  // Playwright сам запустит dev-сервер перед тестами
+  webServer: { command: 'npm run dev', url: 'http://localhost:5173', reuseExistingServer: true },
+});</code></pre></div>
+      <div class="code"><div class="code-head"><span class="file">e2e/auth.spec.ts</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-ts">import { test, expect } from '@playwright/test';
+
+test('гость попадает на вход при открытии постов', async ({ page }) =&gt; {
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Посты' }).click();
+
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByRole('heading', { name: 'Вход' })).toBeVisible();
+});
+
+test('неверный пароль', async ({ page }) =&gt; {
+  // подменяем ответ сервера прямо в браузере
+  await page.route('**/auth/jwt/create/', (route) =&gt;
+    route.fulfill({ status: 401, json: { detail: 'No active account' } }),
+  );
+
+  await page.goto('/login');
+  await page.getByLabel('Пароль').fill('wrong');
+  await page.getByRole('button', { name: 'Войти' }).click();
+
+  await expect(page.getByRole('alert')).toContainText('Неверный email или пароль');
+});</code></pre></div>
+      <div class="code"><div class="code-head"><span class="file">Терминал</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-bash">npx playwright test        # прогон в фоне
+npx playwright test --ui   # окно с шагами, снимками и «машиной времени»</code></pre></div>
+      <div class="note"><span class="note-label">Подсказка</span><p>Запросы к серверу в E2E можно оставить настоящими (тестовый стенд и тестовый пользователь) или подменить через <code>page.route</code>, как выше. Настоящие — ближе к правде, подменённые — стабильнее.</p></div>
+    </section>
+    <section id="d-cypress">
+      <div class="step-head"><span class="step-num">11.11</span><h2>E2E: Cypress</h2></div>
+      <p>Тот же сценарий на Cypress — для сравнения. Идеи те же, синтаксис — цепочки команд:</p>
+      <div class="code"><div class="code-head"><span class="file">Терминал</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-bash">npm i -D cypress
+npx cypress open   # мастер создаст cypress.config.ts и папку cypress/</code></pre></div>
+      <div class="code"><div class="code-head"><span class="file">cypress/e2e/auth.cy.ts</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-ts">describe('Авторизация', () =&gt; {
+  it('гость попадает на вход при открытии постов', () =&gt; {
+    cy.visit('http://localhost:5173/');
+    cy.contains('a', 'Посты').click();
+
+    cy.location('pathname').should('eq', '/login');
+    cy.contains('h4', 'Вход').should('be.visible');
+  });
+
+  it('неверный пароль', () =&gt; {
+    cy.intercept('POST', '**/auth/jwt/create/', {
+      statusCode: 401,
+      body: { detail: 'No active account' },
+    });
+
+    cy.visit('http://localhost:5173/login');
+    cy.get('input[type=password]').clear().type('wrong');
+    cy.contains('button', 'Войти').click();
+
+    cy.get('[role=alert]').should('contain', 'Неверный email или пароль');
+  });
+});</code></pre></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th></th><th>Playwright</th><th>Cypress</th></tr></thead>
+        <tbody>
+          <tr><td>Синтаксис</td><td><code>async/await</code></td><td>цепочки <code>cy.…</code>, ждёт сам</td></tr>
+          <tr><td>Браузеры</td><td>Chromium, Firefox, WebKit (Safari)</td><td>Chromium-семейство, Firefox</td></tr>
+          <tr><td>Параллельно</td><td>из коробки, бесплатно</td><td>через платный Cloud или сторонние решения</td></tr>
+          <tr><td>Отладка</td><td><code>--ui</code>, trace viewer</td><td>интерактивный раннер с «машиной времени»</td></tr>
+          <tr><td>Подмена запросов</td><td><code>page.route</code></td><td><code>cy.intercept</code></td></tr>
+        </tbody>
+      </table></div>
+      <p>Перед запуском Cypress dev-сервер (<code>npm run dev</code>) должен работать в соседнем терминале.</p>
+    </section>
+    <section id="d-check">
+      <div class="step-head"><span class="step-num">11.12</span><h2>Проверяем</h2></div>
+      <ol class="rules">
+        <li><code>npm test</code> — в терминале 3 файла, 6 тестов, всё зелёное. Vitest остаётся в режиме слежения.</li>
+        <li>В <code>ProtectedRoute.tsx</code> замените <code>location.pathname + location.search</code> на <code>location.pathname</code> и сохраните — тест «запоминает адрес вместе с query» покраснел. Верните.</li>
+        <li>В <code>LoginPage</code> удалите строку <code>{isError &amp;&amp; &lt;Alert ...&gt;}</code> — тест <code>LoginPage</code> упадёт по таймауту <code>findByRole</code>. Верните.</li>
+        <li>В <code>src/test/server.ts</code> временно уберите обработчик <code>/blog/posts/</code> и отрисуйте в тесте <code>HomePage</code> — MSW сообщит о запросе без обработчика. Так тесты никогда не стучатся на настоящий сервер.</li>
+      </ol>
+    </section>
+    <section id="d-structure">
+      <div class="step-head"><span class="step-num">11.13</span><h2>Итоговая структура</h2></div>
+      <div class="code"><div class="code-head"><span class="file">Структура проекта</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">vite.config.ts                       # + раздел test: jsdom, setupFiles
+package.json                         # + "test": "vitest", devDependencies
+src/
+├── test/
+│   ├── setup.ts                     # jest-dom, MSW listen/reset/close, cleanup
+│   ├── server.ts                    # MSW: адрес API и обработчики по умолчанию
+│   └── render.tsx                   # renderWithProviders: store + MemoryRouter + AuthProvider
+├── store/
+│   └── store.ts                     # setupStore() — новый store для каждого теста
+├── shared/
+│   └── build-qs.test.ts             # unit
+├── components/ProtectedRoute/
+│   └── ProtectedRoute.test.tsx      # компонент + роутер
+└── pages/LoginPage/
+    └── LoginPage.test.tsx           # интеграция: страница + Redux + RTK Query + MSW</code></pre></div>
+    </section>
+    <section id="d-mistakes">
+      <div class="step-head"><span class="step-num">11.14</span><h2>Частые ошибки</h2></div>
+      <ul class="mistakes">
+        <li><b>Тестируем реализацию, а не поведение</b>Проверяем <code>useState</code> или CSS-классы. Любой рефакторинг ломает тесты, хотя для пользователя ничего не изменилось.</li>
+        <li><b><code>getBy</code> для элемента, который появится после запроса</b>Тест падает сразу. Нужен <code>findBy</code> (и <code>await</code>).</li>
+        <li><b><code>getBy</code> для проверки, что элемента нет</b>Он бросает ошибку. Для «нет» — <code>queryBy… + not.toBeInTheDocument()</code>.</li>
+        <li><b>Забыли <code>await</code> перед <code>user.click</code> / <code>findBy</code></b>Тест проходит «случайно» или падает через раз.</li>
+        <li><b>Один store на все тесты</b>Состояние из прошлого теста влияет на следующий. <code>setupStore()</code> в каждом тесте.</li>
+        <li><b>Тест ходит на настоящий сервер</b>Сегодня зелёный, завтра красный, потому что кто-то удалил пост. Сеть — через MSW.</li>
+        <li><b><code>BrowserRouter</code> в тестах</b>Адрес не задать. Берём <code>MemoryRouter initialEntries={['/login']}</code>.</li>
+        <li><b>Тест, который никогда не падал</b>Возможно, он ничего не проверяет. Сломайте код и убедитесь, что тест покраснел.</li>
+        <li><b>E2E на всё подряд</b>Медленно и хрупко. Логику — unit, экраны — интеграционные, E2E — только главные сценарии.</li>
+      </ul>
+    </section>
+
   </main>
 
 </div>

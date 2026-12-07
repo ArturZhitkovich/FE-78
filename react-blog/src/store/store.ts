@@ -5,17 +5,22 @@ import postsReducer from './postsSlice';
 import { baseApi } from "./api/baseApi";
 
 const logger = createLogger();
+// логгер только при разработке и не в тестах — иначе он засыпет вывод Vitest
+const useLogger = import.meta.env.DEV && import.meta.env.MODE !== 'test';
 
-export const store = configureStore({
+// Фабрика: каждый вызов — новый store. Приложению нужен один, тестам — свой на каждый тест
+export const setupStore = () => configureStore({
   reducer: {
     selectedPost: selectedPostReducer,
     fetchedPosts: postsReducer,
     [baseApi.reducerPath]: baseApi.reducer
   },
-  middleware: (getDefaultMiddleware) => 
-    // middleware RTK Query: отправляет запросы, чистит старый кэш
-    getDefaultMiddleware().concat(baseApi.middleware, ...(import.meta.env.DEV ? [logger] : [])),
+  middleware: (getDefaultMiddleware) =>
+    getDefaultMiddleware().concat(baseApi.middleware, ...(useLogger ? [logger] : [])),
 })
 
-export type RootState = ReturnType<typeof store.getState>
-export type AppDispatch = typeof store.dispatch
+export const store = setupStore();
+
+export type AppStore = ReturnType<typeof setupStore>
+export type RootState = ReturnType<AppStore['getState']>
+export type AppDispatch = AppStore['dispatch']
