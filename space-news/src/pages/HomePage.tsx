@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { Grid, Box, Tabs, Tab, CircularProgress, Typography as MuiTypography } from '@mui/material';
-import { useNavigate } from 'react-router-dom';
 import { PostCard } from '../components/PostCard/PostCard';
 import { useAppDispatch, useAppSelector } from '../store/hooks';
 import { fetchPosts } from '../store/postsSlice';
@@ -9,7 +8,6 @@ import { openPreview } from '../store/previewSlice';
 import type { FilterType, PostModel } from '../types';
 
 export const HomePage: React.FC = () => {
-  const navigate = useNavigate();
   const dispatch = useAppDispatch();
 
   const { posts, loading, error } = useAppSelector((state) => state.posts);
@@ -64,7 +62,7 @@ export const HomePage: React.FC = () => {
                 <PostCard
                   post={largePost}
                   variant="large"
-                  onCardClick={() => navigate(`/post/${largePost.id}`)}
+                  to={`/post/${largePost.id}`}
                   onImageClick={() => showPreview(largePost)}
                   isFavorite={isFavorite(largePost.id)}
                   onFavoriteToggle={() => dispatch(toggleFavorite(largePost))}
@@ -77,7 +75,7 @@ export const HomePage: React.FC = () => {
                       <PostCard
                         post={post}
                         variant="medium"
-                        onCardClick={() => navigate(`/post/${post.id}`)}
+                        to={`/post/${post.id}`}
                         onImageClick={() => showPreview(post)}
                         isFavorite={isFavorite(post.id)}
                         onFavoriteToggle={() => dispatch(toggleFavorite(post))}
@@ -95,7 +93,7 @@ export const HomePage: React.FC = () => {
                   key={post.id}
                   post={post}
                   variant="small"
-                  onCardClick={() => navigate(`/post/${post.id}`)}
+                  to={`/post/${post.id}`}
                   onImageClick={() => showPreview(post)}
                   isFavorite={isFavorite(post.id)}
                   onFavoriteToggle={() => dispatch(toggleFavorite(post))}

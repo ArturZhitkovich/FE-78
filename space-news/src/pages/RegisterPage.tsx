@@ -12,7 +12,6 @@ export const RegisterPage: React.FC = () => {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    console.log('Register:', { name, email, password });
     alert('Registration successful! (Mock)');
     navigate('/');
   };

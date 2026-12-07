@@ -20,7 +20,14 @@ export const PostPage: React.FC = () => {
   const navigate = useNavigate();
   const dispatch = useAppDispatch();
 
-  const { currentPost, currentPostLoading, currentPostError } = useAppSelector((state) => state.posts);
+  const { posts, currentPost, currentPostLoading, currentPostError } = useAppSelector((state) => state.posts);
+
+  const routeId = Number(id);
+  const fetchedPost = currentPost?.id === routeId ? currentPost : null;
+  // Show the post from the already loaded list right away, while the full post
+  // is being requested by id.
+  const cachedPost = posts.find((item) => item.id === routeId) ?? null;
+  const post = fetchedPost ?? cachedPost;
 
   useEffect(() => {
     const postId = Number(id);
@@ -29,11 +36,11 @@ export const PostPage: React.FC = () => {
     }
   }, [dispatch, id]);
 
-  if (currentPostLoading) {
+  if (currentPostLoading && !post) {
     return <CircularProgress sx={{ display: 'block', mx: 'auto', mt: 4 }} />;
   }
 
-  if (currentPostError) {
+  if (currentPostError && !post) {
     return (
       <Container maxWidth="md" sx={{ py: 4 }}>
         <Button startIcon={<ArrowBack />} onClick={() => navigate(-1)} sx={{ mb: 2 }}>
@@ -44,15 +51,13 @@ export const PostPage: React.FC = () => {
     );
   }
 
-  if (!currentPost) {
+  if (!post) {
     return (
       <MuiTypography variant="h5" color="text.primary" sx={{ textAlign: 'center', mt: 4 }}>
         Post not found
       </MuiTypography>
     );
   }
-
-  const post = currentPost;
 
   return (
     <Container maxWidth="md" sx={{ py: 4 }}>

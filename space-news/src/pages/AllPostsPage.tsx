@@ -12,7 +12,7 @@ import {
   Tab,
   Tabs,
 } from '@mui/material';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { PostCard } from '../components/PostCard/PostCard';
 import { Typography } from '../components/UI/Typography';
 import { useAppDispatch, useAppSelector } from '../store/hooks';
@@ -24,7 +24,6 @@ import type { FilterType, PostModel } from '../types';
 const SKELETON_ITEMS = 6;
 
 export const AllPostsPage: React.FC = () => {
-  const navigate = useNavigate();
   const dispatch = useAppDispatch();
   const { posts, count, loading, error } = useAppSelector((state) => state.posts);
   const favoritePosts = useAppSelector((state) => state.favorites.posts);
@@ -144,9 +143,9 @@ export const AllPostsPage: React.FC = () => {
               <PostCard
                 post={post}
                 variant="medium"
+                to={`/post/${post.id}`}
                 isFavorite={isFavorite(post.id)}
                 onFavoriteToggle={() => dispatch(toggleFavorite(post))}
-                onCardClick={() => navigate(`/post/${post.id}`)}
                 onImageClick={() => showPreview(post)}
               />
             </Grid>

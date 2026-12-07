@@ -1,6 +1,6 @@
-
 import React from 'react';
 import { Card, CardContent, Box } from '@mui/material';
+import { Link } from 'react-router-dom';
 import { Typography } from '../UI/Typography';
 import { PostActions } from './PostActions';
 import { PostImage } from './PostImage';
@@ -9,7 +9,7 @@ import type { PostModel, PostVariant } from '../../types';
 interface PostCardProps {
   post: PostModel;
   variant: PostVariant;
-  onCardClick?: () => void;
+  to?: string;
   onImageClick?: () => void;
   isFavorite?: boolean;
   onFavoriteToggle?: () => void;
@@ -18,7 +18,7 @@ interface PostCardProps {
 export const PostCard: React.FC<PostCardProps> = ({
   post,
   variant,
-  onCardClick,
+  to,
   onImageClick,
   isFavorite,
   onFavoriteToggle,
@@ -26,15 +26,34 @@ export const PostCard: React.FC<PostCardProps> = ({
   const isLarge = variant === 'large';
   const isSmall = variant === 'small';
 
-  const handleClick = (e: React.MouseEvent) => {
-  
-    if ((e.target as HTMLElement).closest('button')) return;
-    if (onCardClick) onCardClick();
-  };
+  const cardSx = { position: 'relative' as const, boxShadow: 0, bgcolor: 'transparent', cursor: 'pointer' };
+
+  // A stretched link keeps the whole card clickable while staying outside the
+  // action buttons, so keyboard users can open the post and controls are not
+  // nested inside the link.
+  const linkOverlay = to ? (
+    <Box
+      component={Link}
+      to={to}
+      aria-label={`Open post: ${post.title}`}
+      sx={{
+        position: 'absolute',
+        inset: 0,
+        zIndex: 1,
+        borderRadius: 1,
+        '&:focus-visible': {
+          outline: '3px solid',
+          outlineColor: 'primary.main',
+          outlineOffset: 2,
+        },
+      }}
+    />
+  ) : null;
 
   if (isLarge) {
     return (
-      <Card sx={{ display: 'flex', boxShadow: 0, bgcolor: 'transparent', height: '100%', cursor: 'pointer' }} onClick={handleClick}>
+      <Card sx={{ ...cardSx, display: 'flex', height: '100%' }}>
+        {linkOverlay}
         <Box sx={{ flex: 1, pr: 3, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
           <Box>
             <Typography variant="caption" color="text.secondary">{post.date}</Typography>
@@ -47,15 +66,20 @@ export const PostCard: React.FC<PostCardProps> = ({
           </Box>
           <PostActions isFavorite={isFavorite} onFavoriteToggle={onFavoriteToggle} />
         </Box>
-        <PostImage image={post.image} title={post.title} width="45%" borderRadius={2} onClick={onImageClick} />
+        <Box sx={{ position: 'relative', zIndex: 2, width: '45%', flexShrink: 0 }}>
+          <PostImage image={post.image} title={post.title} width="100%" borderRadius={2} onClick={onImageClick} />
+        </Box>
       </Card>
     );
   }
 
   if (isSmall) {
     return (
-      <Card sx={{ display: 'flex', boxShadow: 0, bgcolor: 'transparent', cursor: 'pointer' }} onClick={handleClick}>
-        <PostImage image={post.image} title={post.title} width="35%" onClick={onImageClick} />
+      <Card sx={{ ...cardSx, display: 'flex' }}>
+        {linkOverlay}
+        <Box sx={{ position: 'relative', zIndex: 2, width: '35%', flexShrink: 0 }}>
+          <PostImage image={post.image} title={post.title} width="100%" onClick={onImageClick} />
+        </Box>
         <Box sx={{ display: 'flex', flexDirection: 'column', pl: 2, flex: 1, justifyContent: 'space-between' }}>
           <Box>
             <Typography variant="caption" color="text.secondary">{post.date}</Typography>
@@ -70,8 +94,11 @@ export const PostCard: React.FC<PostCardProps> = ({
   }
 
   return (
-    <Card sx={{ height: '100%', display: 'flex', flexDirection: 'column', boxShadow: 0, bgcolor: 'transparent', cursor: 'pointer' }} onClick={handleClick}>
-      <PostImage image={post.image} title={post.title} height={200} onClick={onImageClick} />
+    <Card sx={{ ...cardSx, height: '100%', display: 'flex', flexDirection: 'column' }}>
+      {linkOverlay}
+      <Box sx={{ position: 'relative', zIndex: 2 }}>
+        <PostImage image={post.image} title={post.title} height={200} onClick={onImageClick} />
+      </Box>
       <CardContent sx={{ p: 0, flexGrow: 1, display: 'flex', flexDirection: 'column' }}>
         <Typography variant="caption" color="text.secondary">{post.date}</Typography>
         <Typography variant="h3" component="h3" color="text.primary" sx={{ fontWeight: 600, my: 1, lineHeight: 1.3, flexGrow: 1 }}>

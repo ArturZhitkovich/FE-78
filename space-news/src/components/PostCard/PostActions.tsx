@@ -11,12 +11,13 @@ interface PostActionsProps {
 
 export const PostActions: React.FC<PostActionsProps> = ({ showMore, isFavorite, onFavoriteToggle }) => {
   return (
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 1 }}>
+    <Box sx={{ position: 'relative', zIndex: 2, display: 'flex', alignItems: 'center', gap: 1, mt: 1 }}>
       <IconButton
         size="small"
         color="inherit"
         onClick={onFavoriteToggle}
         aria-label={isFavorite ? 'Remove from favorites' : 'Add to favorites'}
+        aria-pressed={Boolean(isFavorite)}
       >
         {isFavorite ? <Favorite color="error" fontSize="small" /> : <FavoriteBorder fontSize="small" />}
       </IconButton>
@@ -28,6 +29,7 @@ export const PostActions: React.FC<PostActionsProps> = ({ showMore, isFavorite, 
         color="inherit"
         onClick={onFavoriteToggle}
         aria-label={isFavorite ? 'Remove from bookmarks' : 'Add to bookmarks'}
+        aria-pressed={Boolean(isFavorite)}
         sx={{ ml: 'auto' }}
       >
         {isFavorite ? <Bookmark color="primary" fontSize="small" /> : <BookmarkBorder fontSize="small" />}

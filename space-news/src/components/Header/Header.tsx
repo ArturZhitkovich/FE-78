@@ -12,6 +12,7 @@ import {
   ListItemButton,
   ListItemIcon,
   ListItemText,
+  Link as MuiLink,
   Toolbar,
 } from '@mui/material';
 import {
@@ -23,7 +24,7 @@ import {
   Person,
   Search as SearchIcon,
 } from '@mui/icons-material';
-import { useNavigate } from 'react-router-dom';
+import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { Typography } from '../UI/Typography';
 import { ProfileDialog } from '../Profile/ProfileDialog';
 import { useAppSelector } from '../../store/hooks';
@@ -74,26 +75,27 @@ export const Header: React.FC<HeaderProps> = ({ mode, toggleTheme }) => {
               >
                 <MenuIcon fontSize="large" />
               </IconButton>
-              <Typography
-                variant="h6"
-                sx={{ fontWeight: 700, cursor: 'pointer', color: 'inherit' }}
-                onClick={() => navigate('/')}
-              >
-                Space News
-              </Typography>
+              <MuiLink component={RouterLink} to="/" underline="none" color="inherit">
+                <Typography variant="h6" color="inherit" sx={{ fontWeight: 700 }}>
+                  Space News
+                </Typography>
+              </MuiLink>
             </Box>
 
-            <Box
-              onClick={() => navigate('/search')}
+            <MuiLink
+              component={RouterLink}
+              to="/search"
+              underline="none"
+              color="inherit"
               sx={{
                 display: 'flex', alignItems: 'center', bgcolor: 'rgba(255, 255, 255, 0.15)',
-                px: 3, py: 1, borderRadius: 1, cursor: 'pointer', flex: 0.5,
+                px: 3, py: 1, borderRadius: 1, flex: 0.5,
                 '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.25)' }
               }}
             >
               <SearchIcon sx={{ color: 'inherit', mr: 1, fontSize: 24 }} />
-              <Typography variant="body1" sx={{ color: 'inherit', opacity: 0.8 }}>Search...</Typography>
-            </Box>
+              <Typography variant="body1" color="inherit" sx={{ opacity: 0.8 }}>Search...</Typography>
+            </MuiLink>
 
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
               <Button

@@ -32,6 +32,7 @@ export interface PostsState {
   limit: number;
   loading: boolean;
   error: string | null;
+  latestRequestId: string | null;
   currentPost: PostModel | null;
   currentPostLoading: boolean;
   currentPostError: string | null;

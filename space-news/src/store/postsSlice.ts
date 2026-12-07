@@ -86,6 +86,7 @@ const initialState: PostsState = {
   limit: POSTS_LIMIT,
   loading: false,
   error: null,
+  latestRequestId: null,
   currentPost: null,
   currentPostLoading: false,
   currentPostError: null,
@@ -102,12 +103,12 @@ const postsSlice = createSlice({
         state.error = null;
         state.page = action.meta.arg?.page ?? 1;
         state.limit = action.meta.arg?.limit ?? POSTS_LIMIT;
+        state.latestRequestId = action.meta.requestId;
       })
       .addCase(fetchPosts.fulfilled, (state, action) => {
-        const requestedPage = action.meta.arg?.page ?? 1;
-
-        // Ignore responses of outdated requests when the user pages quickly.
-        if (requestedPage !== state.page) {
+        // Ignore responses of outdated requests: comparing only the page number
+        // is not enough when the same page is requested twice in a row.
+        if (action.meta.requestId !== state.latestRequestId) {
           return;
         }
 
@@ -116,9 +117,7 @@ const postsSlice = createSlice({
         state.count = action.payload.count;
       })
       .addCase(fetchPosts.rejected, (state, action) => {
-        const requestedPage = action.meta.arg?.page ?? 1;
-
-        if (requestedPage !== state.page) {
+        if (action.meta.requestId !== state.latestRequestId) {
           return;
         }
 
