@@ -1,7 +1,7 @@
 import { setupServer } from 'msw/node';
 import { http, HttpResponse } from 'msw';
 
-export const API = 'https://studapi.teachmeskills.by';
+export const API = import.meta.env.VITE_API_URL; // тот же адрес, что у приложения (из .env)
 
 // Обработчики «по умолчанию» — общие для всех тестов
 export const handlers = [

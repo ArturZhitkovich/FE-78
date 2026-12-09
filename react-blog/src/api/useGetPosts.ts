@@ -20,7 +20,7 @@ export interface GetPostsParams {
 
 
 const getPosts = (): Promise<PostsResponse> => {
-  return fetch('https://studapi.teachmeskills.by/blog/posts?limit=10&offset=100')
+  return fetch(`${import.meta.env.VITE_API_URL}/blog/posts?limit=10&offset=100`)
   .then(data => data.json())
 };
 

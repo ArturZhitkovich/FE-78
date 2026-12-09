@@ -1,0 +1,24 @@
+services:
+  # Разработка: docker compose up
+  web:
+    build:
+      context: .
+      target: dev
+    ports:
+      - "5173:5173"
+    volumes:
+      - .:/app # код с компьютера виден в контейнере — правки подхватывает HMR
+      - /app/node_modules # node_modules остаются свои, из контейнера (Linux), а не с хоста
+    environment:
+      - VITE_WATCH_POLLING=true
+
+  # Production-сборка: docker compose --profile prod up --build prod
+  prod:
+    profiles: [prod]
+    build:
+      context: .
+      target: prod
+      args:
+        VITE_API_URL: https://studapi.teachmeskills.by
+    ports:
+      - "8080:80"

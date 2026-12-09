@@ -11,7 +11,7 @@ import { tokens } from "../../shared/tokens";
 import { isTokenExpired } from "../../shared/jwt";
 
 const rawBaseQuery = fetchBaseQuery({
-  baseUrl: 'https://studapi.teachmeskills.by',
+  baseUrl: import.meta.env.VITE_API_URL, // из .env: свой адрес для dev / prod
   // перед каждым запросом: если есть ЖИВОЙ токен, добавляем заголовок.
   // Протухший токен не шлём: simplejwt отвечает 401 даже на публичные ручки
   // (логин, регистрация, список постов), если в заголовке испорченный токен

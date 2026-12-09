@@ -665,6 +665,21 @@ details.solution[open] > summary { border-bottom: 1px solid var(--line); margin-
       <li><a href="#d-structure"><span>11.13</span>Структура</a></li>
       <li><a href="#d-mistakes"><span>11.14</span>Частые ошибки</a></li>
     </ol>
+    <p class="toc-group">Глава 12 · Vite.js</p>
+    <ol>
+      <li><a href="#e-what"><span>12.1</span>Что такое Vite</a></li>
+      <li><a href="#e-why"><span>12.2</span>Преимущества</a></li>
+      <li><a href="#e-install"><span>12.3</span>Установка</a></li>
+      <li><a href="#e-anatomy"><span>12.4</span>Как устроен проект</a></li>
+      <li><a href="#e-config"><span>12.5</span>vite.config.ts</a></li>
+      <li><a href="#e-env"><span>12.6</span>Переменные окружения</a></li>
+      <li><a href="#e-docker"><span>12.7</span>Docker: понятия</a></li>
+      <li><a href="#e-dev"><span>12.8</span>Контейнер для разработки</a></li>
+      <li><a href="#e-prod"><span>12.9</span>Production в контейнере</a></li>
+      <li><a href="#e-check"><span>12.10</span>Проверяем</a></li>
+      <li><a href="#e-structure"><span>12.11</span>Структура</a></li>
+      <li><a href="#e-mistakes"><span>12.12</span>Частые ошибки</a></li>
+    </ol>
   </nav>
 
   <main>
@@ -7197,6 +7212,515 @@ src/
         <li><b><code>BrowserRouter</code> в тестах</b>Адрес не задать. Берём <code>MemoryRouter initialEntries={['/login']}</code>.</li>
         <li><b>Тест, который никогда не падал</b>Возможно, он ничего не проверяет. Сломайте код и убедитесь, что тест покраснел.</li>
         <li><b>E2E на всё подряд</b>Медленно и хрупко. Логику — unit, экраны — интеграционные, E2E — только главные сценарии.</li>
+      </ul>
+    </section>
+    <header class="chapter" id="ch12">
+      <p class="eyebrow">Глава 12</p>
+      <h2 class="chapter-title">Vite.js: сборка, настройка и запуск в контейнере</h2>
+      <p>Что такое Vite и почему он быстрее Webpack и Create React App. Устанавливаем и настраиваем: <code>vite.config.ts</code>, алиасы, прокси, переменные окружения. Запускаем проект в Docker-контейнере для разработки с HMR и собираем production-образ на nginx.</p>
+    </header>
+    <section id="e-what">
+      <div class="step-head"><span class="step-num">12.1</span><h2>Что такое Vite</h2></div>
+      <p>С первой главы мы запускаем проект командой <code>npm run dev</code> и почти не думаем, что за ней стоит. Стоит <b>Vite</b> (читается «вит», с французского — «быстро») — инструмент сборки фронтенда. Его создал Эван Ю, автор Vue, но Vite не привязан к Vue: на нём работают проекты на React, Vue, Svelte, Solid и на чистом JS.</p>
+      <p>Vite делает две разные работы:</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Команда</th><th>Что делает</th><th>Для кого</th></tr></thead>
+        <tbody>
+          <tr><td><code>npm run dev</code></td><td><b>dev-сервер</b>: отдаёт файлы браузеру, на лету превращает TS/JSX/SCSS в JS/CSS, обновляет страницу при сохранении</td><td>для нас, пока пишем код</td></tr>
+          <tr><td><code>npm run build</code></td><td><b>сборщик</b>: склеивает и сжимает всё в несколько файлов в папке <code>dist/</code></td><td>для пользователей, на сервер</td></tr>
+        </tbody>
+      </table></div>
+      <h3>Почему dev-сервер быстрый</h3>
+      <p>Старые инструменты (Webpack, Create React App) перед запуском <b>собирали весь проект в один бандл</b> — и только потом открывали страницу. Чем больше проект, тем дольше ждём старта и каждой пересборки.</p>
+      <p>Vite опирается на то, что современный браузер сам понимает <code>import</code> (ES-модули, <code>&lt;script type="module"&gt;</code>). Поэтому собирать заранее ничего не нужно:</p>
+      <div class="code"><div class="code-head"><span class="file">Схема</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">Webpack / CRA:   все файлы → сборка бандла (секунды…минуты) → сервер готов → браузер
+
+Vite (dev):      сервер готов (~0,2 с) → браузер просит main.tsx → Vite отдаёт его
+                 → браузер видит import App → просит App.tsx → … только то, что нужно странице</code></pre></div>
+      <ul>
+        <li><b>Свой код</b> (<code>src/</code>) Vite отдаёт по запросу и на лету убирает из него типы и JSX — через Oxc, компилятор на Rust.</li>
+        <li><b>Зависимости</b> (<code>react</code>, <code>@mui/material</code>) — тысячи файлов. Их Vite один раз <b>предсобирает</b> (pre-bundling) в <code>node_modules/.vite</code> и дальше отдаёт из кеша.</li>
+        <li><b>HMR</b> (Hot Module Replacement) — при сохранении файла браузер получает только этот модуль. React-компонент перерисовывается <b>без перезагрузки страницы</b>, состояние (<code>useState</code>, введённый текст) сохраняется. Скорость HMR не зависит от размера проекта.</li>
+      </ul>
+      <h3>А для production — бандл</h3>
+      <p>В production тысячи отдельных запросов были бы медленными, поэтому <code>vite build</code> всё-таки собирает бандл: склеивает модули, выкидывает неиспользуемый код (tree-shaking), сжимает, добавляет хеш в имена файлов (<code>index-D_op5el3.js</code>), чтобы браузер не держал старую версию в кеше.</p>
+      <p>В Vite 8 (он у нас в проекте) сборкой занимается <b>Rolldown</b> — сборщик на Rust. В Vite 5–7 то же делала пара esbuild + Rollup, поэтому в старых статьях вы встретите эти названия.</p>
+      <div class="note warn"><span class="note-label">Важно</span><p>Vite <b>не проверяет типы</b>. Он просто вырезает их из кода. Поэтому в <code>package.json</code> сборка выглядит как <code>tsc -b &amp;&amp; vite build</code>: сначала TypeScript проверяет типы, потом Vite собирает. В dev ошибки типов видны только в редакторе.</p></div>
+    </section>
+    <section id="e-why">
+      <div class="step-head"><span class="step-num">12.2</span><h2>Преимущества Vite перед другими инструментами</h2></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th></th><th>Create React App</th><th>Webpack (свой конфиг)</th><th>Parcel</th><th><b>Vite</b></th></tr></thead>
+        <tbody>
+          <tr><td>Статус</td><td><b>устарел</b> с 2025 года, не поддерживается</td><td>жив, много старых проектов</td><td>жив, нишевый</td><td>стандарт для новых SPA</td></tr>
+          <tr><td>Старт dev-сервера</td><td>долго, растёт с проектом</td><td>долго, растёт с проектом</td><td>средне</td><td>почти мгновенно</td></tr>
+          <tr><td>Обновление при сохранении</td><td>пересборка бандла</td><td>пересборка бандла</td><td>быстро</td><td>HMR одного модуля</td></tr>
+          <tr><td>TS, JSX, CSS Modules, SCSS</td><td>да, конфиг спрятан (<code>eject</code>)</td><td>через loaders, настраиваем сами</td><td>из коробки</td><td>из коробки (для SCSS — <code>npm i -D sass</code>)</td></tr>
+          <tr><td>Конфиг</td><td>скрыт</td><td>большой <code>webpack.config.js</code></td><td>почти нет</td><td>короткий <code>vite.config.ts</code></td></tr>
+          <tr><td>Тесты</td><td>Jest отдельно</td><td>Jest отдельно</td><td>отдельно</td><td><b>Vitest</b> читает тот же конфиг</td></tr>
+        </tbody>
+      </table></div>
+      <p>Коротко, что даёт Vite:</p>
+      <ul>
+        <li><b>Быстрый старт и HMR</b> — меньше ждём, больше пишем.</li>
+        <li><b>Минимум настройки</b> — TypeScript, JSX, CSS Modules, SCSS, картинки, JSON работают без конфига.</li>
+        <li><b>Один конфиг на всё</b> — dev-сервер, сборка и тесты (глава 11) берут настройки из <code>vite.config.ts</code>.</li>
+        <li><b>Плагины</b> — официальные (<code>@vitejs/plugin-react</code>) и совместимые с Rollup: PWA, SVG как компоненты, проверка типов в браузере.</li>
+        <li><b>Экосистема</b> — на Vite построены Vitest, React Router (режим фреймворка), Astro, Nuxt, SvelteKit.</li>
+      </ul>
+      <p>Честно о минусах:</p>
+      <ul>
+        <li><b>dev и build работают по-разному</b> (отдельные модули против бандла). Изредка в dev всё хорошо, а в сборке — нет. Поэтому перед выкладкой проверяем <code>npm run build &amp;&amp; npm run preview</code>.</li>
+        <li><b>Типы не проверяются</b> при <code>npm run dev</code> (см. выше).</li>
+        <li><b>Next.js и подобные фреймворки</b> решают другую задачу — серверный рендеринг, маршруты по файлам. Vite — это сборка SPA или основа для таких фреймворков, а не их замена.</li>
+      </ul>
+      <div class="note"><span class="note-label">Подсказка</span><p>Встретите Webpack — не пугайтесь: идеи те же (точка входа, загрузчики файлов, плагины, dev-сервер), просто всё настраивается руками. Его быстрые наследники — <b>Rspack</b> и <b>Turbopack</b>.</p></div>
+    </section>
+    <section id="e-install">
+      <div class="step-head"><span class="step-num">12.3</span><h2>Установка и настройка окружения</h2></div>
+      <h3>Node.js</h3>
+      <p>Vite 8 требует Node.js <b>20.19+ или 22.12+</b>:</p>
+      <div class="code"><div class="code-head"><span class="file">Терминал</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-bash">node -v   # v22.x — отлично; v18 — Vite не запустится
+npm -v</code></pre></div>
+      <p>Обновить Node проще всего через <a href="https://nodejs.org" target="_blank" rel="noopener">nodejs.org</a> (версия LTS) или менеджер версий <code>nvm</code> (<code>nvm install 22 &amp;&amp; nvm use 22</code>), если на компьютере нужны разные версии.</p>
+      <h3>Новый проект</h3>
+      <div class="code"><div class="code-head"><span class="file">Терминал</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-bash">npm create vite@latest react-blog -- --template react-ts
+cd react-blog
+npm install
+npm run dev</code></pre></div>
+      <p>Без <code>--template</code> Vite спросит фреймворк и вариант в терминале. Самые нужные шаблоны:</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Шаблон</th><th>Что внутри</th></tr></thead>
+        <tbody>
+          <tr><td><code>react-ts</code></td><td>React + TypeScript — наш вариант</td></tr>
+          <tr><td><code>react</code></td><td>React на чистом JS</td></tr>
+          <tr><td><code>vanilla-ts</code></td><td>без фреймворка, только TypeScript</td></tr>
+          <tr><td><code>vue-ts</code>, <code>svelte-ts</code></td><td>другие фреймворки</td></tr>
+        </tbody>
+      </table></div>
+      <h3>Скрипты</h3>
+      <div class="code"><div class="code-head"><span class="file">package.json</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-json">"scripts": {
+  "dev": "vite",
+  "build": "tsc -b &amp;&amp; vite build",
+  "preview": "vite preview",
+  "test": "vitest"
+}</code></pre></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Команда</th><th>Что происходит</th><th>Адрес</th></tr></thead>
+        <tbody>
+          <tr><td><code>npm run dev</code></td><td>dev-сервер с HMR</td><td>http://localhost:5173</td></tr>
+          <tr><td><code>npm run build</code></td><td>проверка типов + сборка в <code>dist/</code></td><td>—</td></tr>
+          <tr><td><code>npm run preview</code></td><td>раздаёт <b>уже собранный</b> <code>dist/</code> — так проверяем сборку перед выкладкой</td><td>http://localhost:4173</td></tr>
+        </tbody>
+      </table></div>
+      <p>Параметры можно передать прямо в команде — после <code>--</code>:</p>
+      <div class="code"><div class="code-head"><span class="file">Терминал</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-bash">npm run dev -- --port 3000 --open   # другой порт и сразу открыть браузер
+npm run dev -- --host               # доступ из локальной сети (с телефона)</code></pre></div>
+      <p>Пока dev-сервер работает, в его терминале есть горячие клавиши: <code>o</code> — открыть в браузере, <code>r</code> — перезапустить сервер, <code>c</code> — очистить консоль, <code>q</code> — выйти, <code>h</code> — список всех.</p>
+    </section>
+    <section id="e-anatomy">
+      <div class="step-head"><span class="step-num">12.4</span><h2>Как устроен проект на Vite</h2></div>
+      <div class="code"><div class="code-head"><span class="file">Структура проекта</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">react-blog/
+├── index.html          # точка входа — в корне, а не в public/
+├── public/             # файлы «как есть»: favicon.svg, robots.txt
+├── src/
+│   ├── main.tsx        # первый модуль: createRoot(...).render(&lt;App /&gt;)
+│   └── assets/         # картинки, которые импортируем в коде
+├── vite.config.ts      # настройки Vite (и Vitest)
+├── .env                # переменные окружения
+└── dist/               # результат npm run build (в git не кладём)</code></pre></div>
+      <p><b><code>index.html</code> — главный файл.</b> Vite читает его и идёт по ссылкам. Отсюда начинается весь проект:</p>
+      <div class="code"><div class="code-head"><span class="file">index.html</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">&lt;div id="root"&gt;&lt;/div&gt;
+&lt;script type="module" src="/src/main.tsx"&gt;&lt;/script&gt;</code></pre></div>
+      <p><b><code>public/</code> или <code>src/assets/</code>?</b></p>
+      <div class="table-wrap"><table>
+        <thead><tr><th></th><th><code>public/favicon.svg</code></th><th><code>src/assets/logo.svg</code></th></tr></thead>
+        <tbody>
+          <tr><td>Как подключаем</td><td>по абсолютному пути: <code>&lt;img src="/favicon.svg"&gt;</code></td><td>через импорт: <code>import logo from './assets/logo.svg'</code></td></tr>
+          <tr><td>Что делает сборка</td><td>копирует без изменений</td><td>добавляет хеш в имя, маленькие файлы вшивает в JS</td></tr>
+          <tr><td>Если файла нет</td><td>404 в браузере</td><td>ошибка ещё при сборке</td></tr>
+          <tr><td>Когда брать</td><td>favicon, <code>robots.txt</code>, файлы с фиксированным именем</td><td>всё остальное</td></tr>
+        </tbody>
+      </table></div>
+      <p>Что ещё умеет <code>import</code> в Vite без настройки:</p>
+      <div class="code"><div class="code-head"><span class="file">Пример</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-ts">import styles from './Card.module.scss';   // CSS Modules: styles.card
+import logo from './logo.svg';              // строка-адрес файла
+import text from './README.md?raw';         // содержимое файла строкой
+import data from './posts.json';            // JSON сразу объектом</code></pre></div>
+    </section>
+    <section id="e-config">
+      <div class="step-head"><span class="step-num">12.5</span><h2>Настройка проекта: <code>vite.config.ts</code></h2></div>
+      <p>Сейчас конфиг почти пустой: плагин React и раздел <code>test</code> из главы 11. Добавим то, что пригодится и в работе, и для Docker.</p>
+      <div class="code"><div class="code-head"><span class="file">vite.config.ts</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-ts">import { fileURLToPath, URL } from 'node:url'
+import react from '@vitejs/plugin-react'
+import { defineConfig } from 'vitest/config'
+
+// https://vite.dev/config/
+export default defineConfig({
+  plugins: [react()],
+
+  resolve: {
+    // import Card from '@/components/Card/Card' вместо '../../components/Card/Card'
+    alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
+  },
+
+  server: {
+    host: true, // слушать 0.0.0.0, а не только localhost: нужно для Docker и для телефона в той же Wi-Fi
+    port: 5173,
+    strictPort: true, // порт занят — ошибка, а не тихий переход на 5174
+    watch: {
+      // в Docker изменения файлов с хоста иногда не доходят — тогда включаем опрос
+      usePolling: process.env.VITE_WATCH_POLLING === 'true',
+    },
+  },
+
+  preview: {
+    host: true,
+    port: 4173,
+  },
+
+  test: {
+    environment: 'jsdom', // «браузер» внутри Node
+    setupFiles: ['./src/test/setup.ts'], // выполняется перед каждым файлом тестов
+    include: ['src/**/*.test.{ts,tsx}'],
+  },
+})</code></pre></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Раздел</th><th>Зачем</th></tr></thead>
+        <tbody>
+          <tr><td><code>plugins</code></td><td>что Vite умеет сверх стандартного. <code>react()</code> — JSX и Fast Refresh (HMR без потери состояния)</td></tr>
+          <tr><td><code>resolve.alias</code></td><td>короткие пути <code>@/…</code> вместо <code>../../../</code></td></tr>
+          <tr><td><code>server</code></td><td>dev-сервер: порт, доступ по сети, слежение за файлами, прокси</td></tr>
+          <tr><td><code>preview</code></td><td>то же для <code>npm run preview</code></td></tr>
+          <tr><td><code>build</code></td><td>сборка: папка, sourcemap, размер чанков (ниже)</td></tr>
+          <tr><td><code>test</code></td><td>настройки Vitest (глава 11)</td></tr>
+        </tbody>
+      </table></div>
+      <h3>Алиас <code>@</code></h3>
+      <p>Vite знает алиас из <code>vite.config.ts</code>, а TypeScript и VS Code — нет. Добавляем тот же путь в <code>tsconfig.app.json</code>, иначе редактор подчеркнёт импорт красным:</p>
+      <div class="code"><div class="code-head"><span class="file">tsconfig.app.json</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-json">{
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "paths": { "@/*": ["./src/*"] }
+  }
+}</code></pre></div>
+      <p>Теперь из любого места:</p>
+      <div class="code"><div class="code-head"><span class="file">Пример</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-ts">import { buildQs } from '@/shared/build-qs';</code></pre></div>
+      <div class="note"><span class="note-label">Подсказка</span><p>Старые импорты переписывать не обязательно — оба вида работают вместе. Новые удобнее писать через <code>@</code>.</p></div>
+      <h3>Прокси: обходим CORS в разработке</h3>
+      <p>Если сервер API не разрешает запросы с <code>localhost</code> (ошибка CORS в консоли), dev-сервер Vite может сходить на API <b>сам</b> и вернуть ответ браузеру. Для браузера запрос уходит на тот же адрес, откуда пришла страница, — и CORS не мешает:</p>
+      <div class="code"><div class="code-head"><span class="file">Пример</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-ts">server: {
+  proxy: {
+    // fetch('/api/blog/posts/') → https://studapi.teachmeskills.by/blog/posts/
+    '/api': {
+      target: 'https://studapi.teachmeskills.by',
+      changeOrigin: true,
+      rewrite: (path) =&gt; path.replace(/^\/api/, ''),
+    },
+  },
+},</code></pre></div>
+      <div class="note"><span class="note-label">Подсказка</span><p>Наш учебный API разрешает CORS, поэтому прокси в проект не добавляем. И помните: прокси работает <b>только</b> в <code>npm run dev</code>. В production такую же переадресацию настраивают на сервере (например, в nginx).</p></div>
+      <h3>Сборка</h3>
+      <p>При <code>npm run build</code> вы видели предупреждение:</p>
+      <div class="code"><div class="code-head"><span class="file">Вывод в терминале</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">(!) Some chunks are larger than 500 kB after minification.</code></pre></div>
+      <p>Весь проект попал в один JS-файл на ~760 КБ. Это не ошибка, а подсказка: страницы можно грузить по требованию (<code>React.lazy</code> + <code>import()</code>), тогда Vite разрежет бандл на части. Остальные полезные настройки сборки:</p>
+      <div class="code"><div class="code-head"><span class="file">Пример</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-ts">build: {
+  outDir: 'dist',            // куда складывать результат (по умолчанию dist)
+  sourcemap: true,           // карты кода: в DevTools видны исходные .tsx, а не сжатый JS
+  chunkSizeWarningLimit: 1000, // порог предупреждения о размере, КБ
+},</code></pre></div>
+    </section>
+    <section id="e-env">
+      <div class="step-head"><span class="step-num">12.6</span><h2>Переменные окружения и режимы</h2></div>
+      <p>Адрес API у нас записан прямо в коде — в трёх местах (<code>baseApi.ts</code>, <code>useGetPosts.ts</code>, <code>src/test/server.ts</code>). Когда появится тестовый сервер или production с другим адресом, придётся искать и менять руками. Выносим адрес в <b>переменную окружения</b>.</p>
+      <h3>Файлы <code>.env</code></h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Файл</th><th>Когда читается</th><th>В git</th></tr></thead>
+        <tbody>
+          <tr><td><code>.env</code></td><td>всегда</td><td>да — общие значения по умолчанию</td></tr>
+          <tr><td><code>.env.local</code></td><td>всегда, перекрывает <code>.env</code></td><td><b>нет</b> — ваши личные настройки</td></tr>
+          <tr><td><code>.env.development</code></td><td>только <code>npm run dev</code></td><td>да</td></tr>
+          <tr><td><code>.env.production</code></td><td>только <code>npm run build</code></td><td>да</td></tr>
+          <tr><td><code>.env.[режим].local</code></td><td>в этом режиме, перекрывает всё</td><td>нет</td></tr>
+        </tbody>
+      </table></div>
+      <p>Режим (<code>mode</code>) — <code>development</code> для <code>vite</code>, <code>production</code> для <code>vite build</code>, <code>test</code> для Vitest. Свой режим: <code>vite build --mode staging</code> прочитает <code>.env.staging</code>.</p>
+      <div class="note"><span class="note-label">Подсказка</span><p><code>.env.local</code> и <code>*.local</code> уже есть в <code>.gitignore</code> шаблона Vite — личные настройки не уедут в репозиторий.</p></div>
+      <div class="code"><div class="code-head"><span class="file">.env</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-bash"># Общие настройки для всех режимов. Попадают в код только переменные с префиксом VITE_.
+# Секреты сюда не кладём: всё с VITE_ окажется в собранном JS и видно любому.
+VITE_API_URL=https://studapi.teachmeskills.by</code></pre></div>
+      <p><code>.env.example</code> — подсказка для команды, какие переменные бывают:</p>
+      <div class="code"><div class="code-head"><span class="file">.env.example</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-bash"># Скопируйте в .env.local и поменяйте под себя (.env.local в git не попадает)
+VITE_API_URL=https://studapi.teachmeskills.by</code></pre></div>
+      <h3><code>import.meta.env</code></h3>
+      <p>В коде переменные доступны через <code>import.meta.env</code>. <b>Только с префиксом <code>VITE_</code></b> — остальное Vite не пропускает, чтобы случайно не отдать в браузер пароль от базы.</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Переменная</th><th>Значение</th></tr></thead>
+        <tbody>
+          <tr><td><code>import.meta.env.VITE_API_URL</code></td><td>наша, из <code>.env</code></td></tr>
+          <tr><td><code>import.meta.env.MODE</code></td><td><code>'development'</code>, <code>'production'</code>, <code>'test'</code></td></tr>
+          <tr><td><code>import.meta.env.DEV</code> / <code>PROD</code></td><td><code>true</code> / <code>false</code> — dev-сервер или сборка</td></tr>
+          <tr><td><code>import.meta.env.BASE_URL</code></td><td>базовый путь сайта (<code>/</code>)</td></tr>
+        </tbody>
+      </table></div>
+      <p>Один из них мы уже используем — <code>redux-logger</code> включается только в разработке (<code>src/store/store.ts</code>):</p>
+      <div class="code"><div class="code-head"><span class="file">Пример</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-ts">const useLogger = import.meta.env.DEV &amp;&amp; import.meta.env.MODE !== 'test';</code></pre></div>
+      <h3>Типы</h3>
+      <p>Чтобы TypeScript знал про нашу переменную и подсказывал её:</p>
+      <div class="code"><div class="code-head"><span class="file">src/vite-env.d.ts</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-ts">/// &lt;reference types="vite/client" /&gt;
+
+// Типы для import.meta.env: без них VITE_API_URL — просто string | undefined без подсказок
+interface ImportMetaEnv {
+  readonly VITE_API_URL: string;
+}
+
+interface ImportMeta {
+  readonly env: ImportMetaEnv;
+}</code></pre></div>
+      <h3>Подставляем в проект</h3>
+      <div class="code"><div class="code-head"><span class="file">src/store/api/baseApi.ts</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-ts">const rawBaseQuery = fetchBaseQuery({
+  baseUrl: import.meta.env.VITE_API_URL, // из .env: свой адрес для dev / prod
+  // ...
+});</code></pre></div>
+      <div class="code"><div class="code-head"><span class="file">src/api/useGetPosts.ts</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-ts">return fetch(`${import.meta.env.VITE_API_URL}/blog/posts?limit=10&amp;offset=100`)</code></pre></div>
+      <p><code>src/test/server.ts</code> — тесты должны перехватывать запросы на <b>тот же</b> адрес, что использует приложение. Vitest читает <code>.env</code> так же, как Vite:</p>
+      <div class="code"><div class="code-head"><span class="file">src/test/server.ts</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-ts">export const API = import.meta.env.VITE_API_URL; // тот же адрес, что у приложения (из .env)</code></pre></div>
+      <div class="note warn"><span class="note-label">Важно</span><p>Значения <b>вшиваются в JS во время сборки</b>: в <code>dist/</code> вместо <code>import.meta.env.VITE_API_URL</code> будет написана строка с адресом. Поменяли <code>.env</code> — пересоберите проект. В dev, если значение не подхватилось, перезапустите <code>npm run dev</code>.</p></div>
+    </section>
+    <section id="e-docker">
+      <div class="step-head"><span class="step-num">12.7</span><h2>Docker: зачем и основные понятия</h2></div>
+      <p>У одного студента Node 18 и Vite не запускается, у другого Windows и <code>sass-embedded</code> ставится с ошибкой, у третьего всё работает. <b>Docker</b> решает эту проблему: приложение запускается в <b>контейнере</b> — изолированном Linux-окружении, где версии Node и всех пакетов заданы в файле и одинаковы у всех.</p>
+      <p>Что это даёт:</p>
+      <ul>
+        <li><b>Одинаковое окружение</b> у всей команды и на сервере — «у меня работает» значит «работает везде».</li>
+        <li><b>Запуск одной командой</b> — новичку не нужно ставить нужную версию Node: <code>docker compose up</code>.</li>
+        <li><b>Тот же образ на сервер</b> — что проверили у себя, то и выкладываем.</li>
+      </ul>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Понятие</th><th>Что это</th><th>Аналогия</th></tr></thead>
+        <tbody>
+          <tr><td><b>Образ</b> (image)</td><td>готовый «снимок»: ОС + Node + зависимости + код. Только для чтения</td><td>установочный диск</td></tr>
+          <tr><td><b>Контейнер</b> (container)</td><td>запущенный экземпляр образа. Их может быть несколько из одного образа</td><td>установленная и запущенная программа</td></tr>
+          <tr><td><b>Dockerfile</b></td><td>рецепт, по которому собирается образ: шаг за шагом</td><td>инструкция по сборке</td></tr>
+          <tr><td><b>Слой</b> (layer)</td><td>результат одного шага Dockerfile. Неизменённые слои берутся из кеша</td><td>—</td></tr>
+          <tr><td><b>Том</b> (volume)</td><td>папка, которая живёт вне контейнера или связана с папкой компьютера</td><td>флешка, вставленная в контейнер</td></tr>
+          <tr><td><b>Порт</b> <code>5173:5173</code></td><td><code>порт_на_компьютере:порт_в_контейнере</code> — как попасть внутрь снаружи</td><td>дверь в контейнер</td></tr>
+          <tr><td><b>Docker Compose</b></td><td>файл <code>docker-compose.yml</code>: какие контейнеры запустить и с какими настройками</td><td>пульт управления</td></tr>
+        </tbody>
+      </table></div>
+      <h3>Установка</h3>
+      <ul>
+        <li><b>macOS / Windows</b> — <a href="https://www.docker.com/products/docker-desktop/" target="_blank" rel="noopener">Docker Desktop</a>. На Windows при установке включите WSL 2.</li>
+        <li><b>Linux</b> — Docker Engine и плагин Compose из репозитория вашего дистрибутива.</li>
+      </ul>
+      <p>После установки запустите Docker Desktop и проверьте:</p>
+      <div class="code"><div class="code-head"><span class="file">Терминал</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-bash">docker --version          # Docker version 28.x
+docker compose version    # Docker Compose version v2.x
+docker run --rm hello-world   # скачает тестовый образ и выведет приветствие</code></pre></div>
+    </section>
+    <section id="e-dev">
+      <div class="step-head"><span class="step-num">12.8</span><h2>Запуск контейнера и разработка</h2></div>
+      <p>Создадим в <code>react-blog/</code> четыре файла: <code>Dockerfile</code>, <code>.dockerignore</code>, <code>docker-compose.yml</code>, <code>nginx.conf</code> (он понадобится для production в 12.9).</p>
+      <h3>Dockerfile</h3>
+      <p>Один Dockerfile с несколькими <b>стадиями</b> (multi-stage): из него собирается и образ для разработки, и образ для production.</p>
+      <div class="code"><div class="code-head"><span class="file">Dockerfile</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none"># ---------- 1. deps: ставим зависимости (слой кешируется, пока не меняется package-lock.json)
+FROM node:22-alpine AS deps
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+
+# ---------- 2. dev: контейнер для разработки (docker compose up)
+FROM deps AS dev
+COPY . .
+EXPOSE 5173
+CMD ["npm", "run", "dev"]
+
+# ---------- 3. build: собираем production-версию
+FROM deps AS build
+# VITE_-переменные вшиваются в JS во время сборки, поэтому передаём их как ARG
+ARG VITE_API_URL=https://studapi.teachmeskills.by
+ENV VITE_API_URL=$VITE_API_URL
+COPY . .
+RUN npm run build
+
+# ---------- 4. prod: только статика + nginx, без Node и node_modules
+FROM nginx:1.29-alpine AS prod
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/dist /usr/share/nginx/html
+EXPOSE 80</code></pre></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Инструкция</th><th>Что делает</th></tr></thead>
+        <tbody>
+          <tr><td><code>FROM node:22-alpine AS deps</code></td><td>берём готовый образ с Node 22 на лёгком Linux Alpine и называем стадию <code>deps</code></td></tr>
+          <tr><td><code>WORKDIR /app</code></td><td>рабочая папка внутри контейнера</td></tr>
+          <tr><td><code>COPY package.json package-lock.json ./</code></td><td><b>сначала только</b> файлы зависимостей</td></tr>
+          <tr><td><code>RUN npm ci</code></td><td>ставим зависимости строго по <code>package-lock.json</code></td></tr>
+          <tr><td><code>COPY . .</code></td><td>теперь весь код</td></tr>
+          <tr><td><code>EXPOSE 5173</code></td><td>документирует, какой порт слушает приложение</td></tr>
+          <tr><td><code>CMD [...]</code></td><td>команда при запуске контейнера</td></tr>
+        </tbody>
+      </table></div>
+      <div class="note"><span class="note-label">Подсказка</span><p>Почему <code>package.json</code> копируем отдельно от кода? Docker кеширует каждый шаг. Пока <code>package-lock.json</code> не менялся, слой с <code>npm ci</code> берётся из кеша — пересборка после правки кода занимает секунды, а не минуты.</p></div>
+      <h3>.dockerignore</h3>
+      <p>То, что <b>не надо</b> отправлять в Docker при сборке. Особенно <code>node_modules</code>: они собраны под macOS/Windows, а в контейнере Linux.</p>
+      <div class="code"><div class="code-head"><span class="file">.dockerignore</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">node_modules
+dist
+test-results
+playwright-report
+.git
+.env.local
+.env.*.local
+*.log</code></pre></div>
+      <h3>docker-compose.yml</h3>
+      <p>Писать каждый раз <code>docker build ... &amp;&amp; docker run -p ... -v ...</code> неудобно. Compose хранит все параметры в файле.</p>
+      <div class="code"><div class="code-head"><span class="file">docker-compose.yml</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">services:
+  # Разработка: docker compose up
+  web:
+    build:
+      context: .
+      target: dev
+    ports:
+      - "5173:5173"
+    volumes:
+      - .:/app # код с компьютера виден в контейнере — правки подхватывает HMR
+      - /app/node_modules # node_modules остаются свои, из контейнера (Linux), а не с хоста
+    environment:
+      - VITE_WATCH_POLLING=true
+
+  # Production-сборка: docker compose --profile prod up --build prod
+  prod:
+    profiles: [prod]
+    build:
+      context: .
+      target: prod
+      args:
+        VITE_API_URL: https://studapi.teachmeskills.by
+    ports:
+      - "8080:80"</code></pre></div>
+      <p>Разберём то, что важно для разработки:</p>
+      <ul>
+        <li><b><code>target: dev</code></b> — собираем образ только до стадии <code>dev</code>, сборка и nginx не нужны.</li>
+        <li><b><code>.:/app</code></b> — папка проекта на компьютере «подключена» внутрь контейнера. Правите файл в VS Code — Vite в контейнере видит изменение и шлёт HMR в браузер. Пересобирать образ не нужно.</li>
+        <li><b><code>/app/node_modules</code></b> — отдельный том поверх <code>node_modules</code>. Без него папка с компьютера закрыла бы собой зависимости из образа. А они <b>должны быть свои</b>: Rolldown, Lightning CSS и <code>sass-embedded</code> содержат бинарники под конкретную ОС, и macOS-версия в Linux не запустится.</li>
+        <li><b><code>VITE_WATCH_POLLING=true</code></b> — включает <code>usePolling</code> из <code>vite.config.ts</code>. На некоторых системах (особенно Windows) события об изменении файлов не доходят в контейнер, и Vite опрашивает файлы сам.</li>
+      </ul>
+      <p>И ещё одна настройка из <code>vite.config.ts</code> — <b><code>server.host: true</code></b>. По умолчанию Vite слушает только <code>localhost</code>, а <code>localhost</code> внутри контейнера — это сам контейнер. Запрос с компьютера до такого сервера не дойдёт, браузер покажет «Соединение сброшено».</p>
+      <h3>Запускаем</h3>
+      <div class="code"><div class="code-head"><span class="file">Терминал</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-bash">cd react-blog
+docker compose up --build    # первый раз: соберёт образ и запустит; логи Vite — в терминале</code></pre></div>
+      <div class="code"><div class="code-head"><span class="file">Вывод в терминале</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">web-1  |   VITE v8.3.5  ready in 143 ms
+web-1  |   ➜  Local:   http://localhost:5173/
+web-1  |   ➜  Network: http://172.18.0.2:5173/</code></pre></div>
+      <p>Открываем http://localhost:5173 — это наш блог, но Node и зависимости работают внутри контейнера. Правим любой компонент — в логах появляется <code>hmr update</code>, страница обновляется сама.</p>
+      <p>Нужные команды:</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Команда</th><th>Что делает</th></tr></thead>
+        <tbody>
+          <tr><td><code>docker compose up --build</code></td><td>собрать образ (если что-то поменялось) и запустить</td></tr>
+          <tr><td><code>docker compose up -d</code></td><td>запустить в фоне, терминал свободен</td></tr>
+          <tr><td><code>docker compose logs -f web</code></td><td>смотреть логи фонового контейнера</td></tr>
+          <tr><td><code>docker compose ps</code></td><td>какие контейнеры запущены</td></tr>
+          <tr><td><code>docker compose exec web sh</code></td><td>зайти в терминал внутри контейнера</td></tr>
+          <tr><td><code>docker compose exec web npx vitest run</code></td><td>прогнать тесты внутри контейнера</td></tr>
+          <tr><td><code>docker compose down</code></td><td>остановить и удалить контейнеры</td></tr>
+        </tbody>
+      </table></div>
+      <h3>Новая зависимость</h3>
+      <p>Ставим пакет как обычно — на компьютере, чтобы обновились <code>package.json</code> и <code>package-lock.json</code>:</p>
+      <div class="code"><div class="code-head"><span class="file">Терминал</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-bash">npm i dayjs
+docker compose up --build -V</code></pre></div>
+      <p><code>--build</code> пересоберёт образ с новым <code>npm ci</code>, а <code>-V</code> (<code>--renew-anon-volumes</code>) создаст том <code>node_modules</code> заново. Без <code>-V</code> Compose подключит <b>старый</b> том, и в контейнере пакета не окажется — ошибка <code>Failed to resolve import "dayjs"</code>.</p>
+    </section>
+    <section id="e-prod">
+      <div class="step-head"><span class="step-num">12.9</span><h2>Production-сборка в контейнере</h2></div>
+      <p>Для пользователей dev-сервер не нужен: после <code>npm run build</code> приложение — это просто статические файлы <code>index.html</code>, JS и CSS. Их отдаёт веб-сервер <b>nginx</b>. Стадии <code>build</code> и <code>prod</code> в Dockerfile делают именно это:</p>
+      <ol class="rules">
+        <li><b><code>build</code></b> — от <code>deps</code> (зависимости уже стоят) копирует код и выполняет <code>npm run build</code>.</li>
+        <li><b><code>prod</code></b> — новый маленький образ <code>nginx:alpine</code>, куда из <code>build</code> копируется <b>только</b> <code>dist/</code>. Node, <code>node_modules</code> и исходники в итоговый образ не попадают.</li>
+      </ol>
+      <p>Разница в размере (у нас получилось так):</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Образ</th><th>Что внутри</th><th>Размер</th></tr></thead>
+        <tbody>
+          <tr><td><code>react-blog-web</code> (dev)</td><td>Node + все зависимости + код</td><td>~1,25 ГБ</td></tr>
+          <tr><td><code>react-blog-prod</code></td><td>nginx + <code>dist/</code></td><td>~93 МБ</td></tr>
+        </tbody>
+      </table></div>
+      <h3>nginx.conf</h3>
+      <div class="code"><div class="code-head"><span class="file">nginx.conf</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">server {
+  listen 80;
+  root /usr/share/nginx/html;
+  index index.html;
+
+  # SPA: любой адрес, которого нет среди файлов (/posts/5, /login), отдаём index.html —
+  # дальше разберётся React Router. Без этого обновление страницы даёт 404.
+  location / {
+    try_files $uri $uri/ /index.html;
+  }
+
+  # файлы из assets/ с хешем в имени можно кешировать «навсегда»
+  location /assets/ {
+    expires 1y;
+    add_header Cache-Control "public, immutable";
+  }
+}</code></pre></div>
+      <div class="note"><span class="note-label">Подсказка</span><p>Почему без <code>try_files</code> будет 404? На сервере нет файла <code>/login</code> — есть только <code>index.html</code>. Пока мы ходим по ссылкам, адрес меняет React Router в браузере, сервер не участвует. Но при обновлении страницы браузер честно просит у сервера <code>/login</code>. <code>try_files</code> отвечает: «такого файла нет — вот <code>index.html</code>», и React Router показывает нужную страницу.</p></div>
+      <h3>Адрес API для production</h3>
+      <p><code>VITE_API_URL</code> вшивается в JS во время <code>npm run build</code>, то есть при сборке <b>образа</b>, а не при запуске контейнера. Поэтому в Dockerfile это <code>ARG</code>, а значение передаём в <code>build.args</code> в <code>docker-compose.yml</code> или в команде:</p>
+      <div class="code"><div class="code-head"><span class="file">Терминал</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-bash">docker build --target prod --build-arg VITE_API_URL=https://api.example.com -t react-blog .</code></pre></div>
+      <div class="note warn"><span class="note-label">Важно</span><p>Переменная окружения при <b>запуске</b> (<code>docker run -e VITE_API_URL=...</code>) на готовый образ не повлияет: JS уже собран.</p></div>
+      <h3>Запускаем</h3>
+      <p>Через Compose (сервис <code>prod</code> в профиле <code>prod</code>, поэтому обычный <code>docker compose up</code> его не трогает):</p>
+      <div class="code"><div class="code-head"><span class="file">Терминал</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-bash">docker compose --profile prod up --build prod</code></pre></div>
+      <p>Или без Compose:</p>
+      <div class="code"><div class="code-head"><span class="file">Терминал</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-bash">docker build --target prod -t react-blog .
+docker run --rm -p 8080:80 react-blog</code></pre></div>
+      <p>Открываем http://localhost:8080 — production-версия блога. Этот же образ можно запустить на любом сервере с Docker.</p>
+    </section>
+    <section id="e-check">
+      <div class="step-head"><span class="step-num">12.10</span><h2>Проверяем</h2></div>
+      <ol class="rules">
+        <li><code>npm run dev</code> — в терминале, кроме <code>Local</code>, появилась строка <code>Network: http://192.168.…:5173</code>. Откройте этот адрес с телефона в той же Wi-Fi — блог открывается.</li>
+        <li>Создайте <code>.env.local</code> с <code>VITE_API_URL=https://example.com</code>, перезапустите <code>npm run dev</code> — посты не загрузились, а во вкладке Network DevTools запросы уходят на <code>example.com</code>. Удалите <code>.env.local</code>.</li>
+        <li><code>npm test</code> — всё зелёное: тесты берут адрес API из того же <code>.env</code>.</li>
+        <li><code>npm run build &amp;&amp; npm run preview</code> — сборка открывается на http://localhost:4173.</li>
+        <li><code>docker compose up --build</code> — блог на http://localhost:5173. Поменяйте текст в <code>AboutPage</code> — страница обновилась без перезагрузки, в логах <code>hmr update</code>.</li>
+        <li><code>docker compose down</code>, затем <code>docker compose --profile prod up --build prod</code> — блог на http://localhost:8080. Откройте http://localhost:8080/login и обновите страницу — не 404.</li>
+        <li><code>docker image ls</code> — сравните размер образов <code>react-blog-web</code> и <code>react-blog-prod</code>.</li>
+      </ol>
+    </section>
+    <section id="e-structure">
+      <div class="step-head"><span class="step-num">12.11</span><h2>Итоговая структура</h2></div>
+      <div class="code"><div class="code-head"><span class="file">Структура проекта</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">react-blog/
+├── .env                      # VITE_API_URL — общий адрес API
+├── .env.example              # подсказка: какие переменные бывают
+├── .dockerignore             # что не отправлять в Docker: node_modules, dist, .git
+├── Dockerfile                # стадии deps → dev / build → prod (nginx)
+├── docker-compose.yml        # web (разработка, HMR) и prod (профиль prod)
+├── nginx.conf                # SPA-fallback и кеш для assets/
+├── vite.config.ts            # + resolve.alias, server, preview
+├── tsconfig.app.json         # + paths: @/* → src/*
+└── src/
+    ├── vite-env.d.ts         # типы для import.meta.env
+    ├── api/useGetPosts.ts    # адрес API из import.meta.env
+    ├── store/api/baseApi.ts  # baseUrl из import.meta.env
+    └── test/server.ts        # MSW слушает тот же адрес</code></pre></div>
+    </section>
+    <section id="e-mistakes">
+      <div class="step-head"><span class="step-num">12.12</span><h2>Частые ошибки</h2></div>
+      <ul class="mistakes">
+        <li><b>Переменная без префикса <code>VITE_</code></b><code>import.meta.env.API_URL</code> всегда <code>undefined</code>. Vite пропускает в код только <code>VITE_…</code>.</li>
+        <li><b>Секрет в <code>.env</code> с <code>VITE_</code></b>Ключ API или пароль окажется в собранном JS, и его увидит любой в DevTools. На фронтенде секретов не бывает.</li>
+        <li><b>Поменяли <code>.env</code> и ждём изменений в собранном проекте</b>Значения вшиваются при сборке. Нужен новый <code>npm run build</code> (или новый Docker-образ).</li>
+        <li><b><code>process.env.X</code> в коде приложения</b>В браузере <code>process</code> нет. В приложении — <code>import.meta.env</code>; <code>process.env</code> — только в <code>vite.config.ts</code>, он выполняется в Node.</li>
+        <li><b>Алиас только в <code>vite.config.ts</code></b>Проект собирается, но VS Code и <code>tsc</code> подчёркивают импорт <code>@/…</code>. Нужен и <code>paths</code> в <code>tsconfig.app.json</code>.</li>
+        <li><b>Файл в <code>public/</code> импортируем через <code>import</code></b>Или наоборот, из <code>src/assets</code> пишем <code>src="/assets/logo.svg"</code>. <code>public/</code> — по абсолютному пути, <code>src/</code> — через <code>import</code>.</li>
+        <li><b>В контейнере сайт не открывается</b>Vite слушает только <code>localhost</code> внутри контейнера. Нужен <code>server.host: true</code> (или <code>vite --host</code>).</li>
+        <li><b>HMR в Docker не срабатывает</b>Изменения файлов не доходят в контейнер. Включаем <code>server.watch.usePolling</code> (у нас — <code>VITE_WATCH_POLLING=true</code>).</li>
+        <li><b>Копируем <code>node_modules</code> с компьютера в контейнер</b>Бинарники Rolldown и <code>sass-embedded</code> собраны под другую ОС, ошибка при старте. <code>node_modules</code> — в <code>.dockerignore</code> и отдельный том в compose.</li>
+        <li><b>Добавили пакет, а в контейнере его нет</b>Compose подключил старый том <code>node_modules</code>. <code>docker compose up --build -V</code>.</li>
+        <li><b>Production-образ с dev-сервером</b><code>npm run dev</code> на сервере: медленно, лишний гигабайт и исходники наружу. В production — <code>dist/</code> + nginx.</li>
+        <li><b>404 при обновлении страницы в production</b>Сервер ищет файл <code>/login</code>. Нужен <code>try_files ... /index.html</code> в nginx.</li>
       </ul>
     </section>
 
