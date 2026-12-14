@@ -680,6 +680,20 @@ details.solution[open] > summary { border-bottom: 1px solid var(--line); margin-
       <li><a href="#e-structure"><span>12.11</span>Структура</a></li>
       <li><a href="#e-mistakes"><span>12.12</span>Частые ошибки</a></li>
     </ol>
+    <p class="toc-group">Глава 13 · AI-инструменты</p>
+    <ol>
+      <li><a href="#f-llm"><span>13.1</span>Как работает LLM</a></li>
+      <li><a href="#f-anatomy"><span>13.2</span>Анатомия промпта</a></li>
+      <li><a href="#f-examples"><span>13.3</span>Плохой и хороший промпт</a></li>
+      <li><a href="#f-assistants"><span>13.4</span>Чат-ассистенты</a></li>
+      <li><a href="#f-ide"><span>13.5</span>AI IDE</a></li>
+      <li><a href="#f-rules"><span>13.6</span>Правила проекта</a></li>
+      <li><a href="#f-layout"><span>13.7</span>Вёрстка и стили</a></li>
+      <li><a href="#f-prototype"><span>13.8</span>Прототипирование</a></li>
+      <li><a href="#f-check"><span>13.9</span>Проверяем код от AI</a></li>
+      <li><a href="#f-practice"><span>13.10</span>Практика</a></li>
+      <li><a href="#f-mistakes"><span>13.11</span>Частые ошибки</a></li>
+    </ol>
   </nav>
 
   <main>
@@ -7721,6 +7735,504 @@ docker run --rm -p 8080:80 react-blog</code></pre></div>
         <li><b>Добавили пакет, а в контейнере его нет</b>Compose подключил старый том <code>node_modules</code>. <code>docker compose up --build -V</code>.</li>
         <li><b>Production-образ с dev-сервером</b><code>npm run dev</code> на сервере: медленно, лишний гигабайт и исходники наружу. В production — <code>dist/</code> + nginx.</li>
         <li><b>404 при обновлении страницы в production</b>Сервер ищет файл <code>/login</code>. Нужен <code>try_files ... /index.html</code> в nginx.</li>
+      </ul>
+    </section>
+    <header class="chapter" id="ch13">
+      <p class="eyebrow">Глава 13</p>
+      <h2 class="chapter-title">Промпты и AI-инструменты</h2>
+      <p>Как устроена большая языковая модель и почему она уверенно ошибается. Учимся писать промпты: разбираем плохие и хорошие примеры на нашем блоге. Сравниваем ChatGPT, DeepSeek, Qwen и Copilot, знакомимся с AI IDE — Cursor, Windsurf, Lovable — и ускоряем с их помощью вёрстку, стилизацию и прототипы.</p>
+    </header>
+    <section id="f-llm">
+      <div class="step-head"><span class="step-num">13.1</span><h2>Как работает LLM</h2></div>
+      <p>ChatGPT, DeepSeek, Qwen, Copilot, Cursor — внутри у всех одна и та же технология: <b>LLM</b> (Large Language Model, большая языковая модель). Чтобы пользоваться ими хорошо, достаточно понять, что LLM делает на самом деле.</p>
+      <h3>Модель продолжает текст</h3>
+      <p>LLM обучили на огромном объёме текстов и кода. Она умеет одно: <b>предсказывать, какой кусочек текста вероятнее всего идёт дальше</b>. Ответ собирается по кусочку:</p>
+      <div class="code"><div class="code-head"><span class="file">Схема</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">Промпт:  "export const Button = ("
+Модель:  что вероятнее дальше?   props → 62%   {  → 31%   )  → 4%   …
+         → выбирает "props" → дописывает → снова предсказывает → … → ответ готов</code></pre></div>
+      <p>Модель не ищет ответ в базе и не запускает ваш код. Она генерирует <b>самое правдоподобное продолжение</b>. Отсюда и её сила (пишет код, объясняет, переводит), и главные проблемы (уверенно ошибается).</p>
+      <h3>Токены</h3>
+      <p>Модель видит текст не буквами и не словами, а <b>токенами</b> — кусочками по 2–5 символов. <code>useEffect</code> — это 2–3 токена, русское слово обычно дробится на большее число токенов, чем английское. Лимиты, скорость и цена считаются в токенах.</p>
+      <h3>Как модель учится</h3>
+      <ol class="rules">
+        <li><b>Предобучение</b> — читает тексты и код из интернета, книг, GitHub и учится предсказывать продолжение.</li>
+        <li><b>Дообучение на диалогах</b> — учится отвечать как ассистент и выполнять инструкции.</li>
+        <li><b>Обратная связь от людей</b> — люди оценивают ответы, модель учится давать полезные.</li>
+      </ol>
+      <p>Многие современные модели умеют <b>рассуждать</b> (режимы reasoning / thinking, DeepThink): сначала пишут черновик решения, потом ответ. На сложных задачах это заметно лучше, но медленнее и дороже. Для «переименуй переменную» не нужно, для «найди баг в авторизации» — полезно.</p>
+      <h3>Что из этого следует для нас</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Свойство</th><th>Что это значит</th><th>Что делаем</th></tr></thead>
+        <tbody>
+          <tr><td><b>Контекстное окно</b></td><td>Модель видит ограниченный объём: промпт + история чата + приложенные файлы. Чего нет в окне — того для неё не существует</td><td>Даём нужный код и детали прямо в запросе. Длинный чат начинаем заново</td></tr>
+          <tr><td><b>Нет памяти между чатами</b></td><td>Новый чат — с чистого листа</td><td>Правила проекта храним в файле (13.6)</td></tr>
+          <tr><td><b>Дата обучения</b></td><td>Знания заканчиваются на какой-то дате, новые версии библиотек модель может не знать</td><td>Указываем версии: «React 19, MUI 9, React Router 8»</td></tr>
+          <tr><td><b>Галлюцинации</b></td><td>Уверенно выдумывает несуществующие пропсы, функции, npm-пакеты</td><td>Проверяем по документации и запуском</td></tr>
+          <tr><td><b>Случайность</b></td><td>На один и тот же промпт — разные ответы</td><td>Не понравилось — перегенерируйте или уточните</td></tr>
+          <tr><td><b>Угодливость</b></td><td>Склонна соглашаться с вами, даже если вы неправы</td><td>Спрашиваем нейтрально: «есть ли тут ошибка?», а не «тут ведь всё правильно?»</td></tr>
+        </tbody>
+      </table></div>
+      <p>Пара реальных галлюцинаций для нашего стека:</p>
+      <ul>
+        <li><code>&lt;Grid item xs={6}&gt;</code> — синтаксис старых версий MUI. В MUI 9 у <code>Grid</code> нет <code>item</code>, размер задаётся через <code>size={6}</code>.</li>
+        <li><code>import { Link } from 'react-router-dom'</code> — так было до React Router 7. У нас всё импортируется из <code>react-router</code>.</li>
+      </ul>
+      <div class="note warn"><span class="note-label">Важно</span><p>Модель не знает ваш проект. Она не видела ваш <code>theme.ts</code>, <code>paths.ts</code> и типы постов. Если их не показать — она их додумает.</p></div>
+    </section>
+    <section id="f-anatomy">
+      <div class="step-head"><span class="step-num">13.2</span><h2>Анатомия хорошего промпта</h2></div>
+      <p><b>Промпт</b> — это задание для модели. Хороший промпт отвечает на вопросы, которые задал бы новый коллега, впервые открывший проект.</p>
+      <ul class="reasons">
+        <li><b>Контекст</b>Что за проект, стек и версии.</li>
+        <li><b>Задача</b>Что конкретно сделать. Одна задача на промпт.</li>
+        <li><b>Входные данные</b>Код, ошибка целиком, скриншот, тип данных.</li>
+        <li><b>Ограничения</b>Что можно и нельзя: «без новых библиотек», «только MUI + SCSS Modules», «не трогай API».</li>
+        <li><b>Формат ответа</b>Только код, diff, список, таблица, «сначала план».</li>
+        <li><b>Критерий готовности</b>Как понять, что сделано: «работает в тёмной теме», «на 360px без горизонтального скролла».</li>
+      </ul>
+      <p>Шаблон, который можно копировать:</p>
+      <div class="code"><div class="code-head"><span class="file">Шаблон промпта</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">Контекст: React 19 + TypeScript + Vite, MUI 9, стили — SCSS Modules,
+Redux Toolkit + RTK Query, React Router 8 (импорт из 'react-router').
+
+Задача: …
+
+Код / ошибка / данные:
+"""
+…
+"""
+
+Ограничения: …
+Формат ответа: …
+Готово, если: …</code></pre></div>
+      <h3>Приёмы, которые работают</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Приём</th><th>Как выглядит</th></tr></thead>
+        <tbody>
+          <tr><td><b>Пример (few-shot)</b></td><td>«Оформи так же, как этот компонент: &lt;код Card.tsx&gt;»</td></tr>
+          <tr><td><b>Сначала план</b></td><td>«Сначала опиши план по шагам, код пока не пиши»</td></tr>
+          <tr><td><b>Разрешите спросить</b></td><td>«Если чего-то не хватает — сначала задай вопросы»</td></tr>
+          <tr><td><b>Итерации</b></td><td>Первый ответ — черновик. «Сделай карточку ниже на 20%, убери тень»</td></tr>
+          <tr><td><b>Разделители</b></td><td>Код и логи отделяйте от инструкций: тройными обратными кавычками, <code>"""</code> или тегами <code>&lt;code&gt;…&lt;/code&gt;</code></td></tr>
+          <tr><td><b>Роль</b></td><td>«Ты senior React-разработчик, проверь код» — задаёт уровень ответа, но не заменяет контекст</td></tr>
+        </tbody>
+      </table></div>
+      <div class="note"><span class="note-label">Подсказка</span><p>Пишите на том языке, на котором удобно. Русский модели понимают хорошо. Термины (props, hook, slice) оставляйте как есть.</p></div>
+    </section>
+    <section id="f-examples">
+      <div class="step-head"><span class="step-num">13.3</span><h2>Хороший и плохой промпты: разбор примеров</h2></div>
+      <h3>Пример 1. Новый компонент</h3>
+      <div class="code"><div class="code-head"><span class="file">Плохо</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">Сделай карточку поста</code></pre></div>
+      <p>Какой стек? Какие поля у поста? Чем стилизуем? Модель решит сама: возможно, JavaScript вместо TypeScript, Tailwind вместо SCSS, свой тип <code>Post</code> и <code>react-router-dom</code>.</p>
+      <div class="code"><div class="code-head"><span class="file">Хорошо</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">Проект: React 19 + TypeScript, MUI 9, стили — SCSS Modules.
+Сделай компонент PostPreview для ленты постов.
+
+Данные — тип Post (src/types/post.ts):
+"""
+&lt;вставить тип&gt;
+"""
+
+Нужно:
+- картинка сверху (16:9, object-fit: cover), под ней дата, заголовок
+  (не больше 2 строк, дальше «…»), кнопка «Читать»;
+- кнопка — MUI Button, ведёт на PATHS.post(String(id)) через Link из 'react-router';
+- стили в PostPreview.module.scss, цвета — только CSS-переменные темы MUI
+  (--mui-palette-…), без хардкода.
+
+Ответ: два файла целиком, PostPreview.tsx и PostPreview.module.scss, без пояснений.</code></pre></div>
+
+      <h3>Пример 2. Ошибка</h3>
+      <div class="code"><div class="code-head"><span class="file">Плохо</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">не работает страница поста, почини</code></pre></div>
+      <div class="code"><div class="code-head"><span class="file">Хорошо</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">При открытии /posts/5 страница падает, в консоли:
+
+TypeError: Cannot read properties of undefined (reading 'title')
+    at PostPage (PostPage.tsx:18:32)
+
+Код PostPage.tsx:
+"""
+&lt;вставить файл целиком&gt;
+"""
+
+Пост загружается через RTK Query (useGetPostQuery).
+Ожидаю: пока грузится — спиннер, потом пост.
+Объясни причину и предложи минимальное исправление.</code></pre></div>
+      <p>Ошибку копируем <b>целиком и текстом</b>, а не скриншотом половины экрана. Говорим, что ожидали, и что уже пробовали.</p>
+
+      <h3>Пример 3. Объяснение</h3>
+      <div class="code"><div class="code-head"><span class="file">Плохо</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">Что такое useEffect?</code></pre></div>
+      <p>Получим лекцию из документации, которую можно прочитать и так.</p>
+      <div class="code"><div class="code-head"><span class="file">Хорошо</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">Объясни на примере этого кода, почему в консоли эффект срабатывает два раза.
+Я знаю useState, про StrictMode не слышал.
+Ответ — до 10 предложений, без кода, если он не нужен.
+"""
+&lt;код компонента&gt;
+"""</code></pre></div>
+
+      <h3>Пример 4. Код-ревью</h3>
+      <div class="code"><div class="code-head"><span class="file">Плохо</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">Проверь код</code></pre></div>
+      <p>Типичный ответ: «Код выглядит хорошо! Можно добавить комментарии».</p>
+      <div class="code"><div class="code-head"><span class="file">Хорошо</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">Найди в компоненте ошибки и проблемы с производительностью.
+Для каждой: строка, что не так, чем грозит, как исправить.
+Стиль и форматирование не обсуждай.
+Если серьёзных проблем нет — так и скажи, не придумывай.
+"""
+&lt;код&gt;
+"""</code></pre></div>
+
+      <h3>Пример 5. Тесты</h3>
+      <div class="code"><div class="code-head"><span class="file">Плохо</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">Напиши тесты для логина</code></pre></div>
+      <div class="code"><div class="code-head"><span class="file">Хорошо</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">Напиши тест на Vitest + Testing Library для LoginPage.
+Сценарии:
+1. пустая форма → видны ошибки валидации;
+2. верный логин и пароль → переход на /posts;
+3. сервер вернул 401 → сообщение «Неверный логин или пароль».
+
+Рендер — renderWithProviders из src/test/render.tsx,
+сеть мокаем через MSW (server из src/test/server.ts).
+Элементы ищем по роли и тексту, не по классам.
+"""
+&lt;код LoginPage&gt;
+"""</code></pre></div>
+
+      <h3>Итог</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th></th><th>Плохой промпт</th><th>Хороший промпт</th></tr></thead>
+        <tbody>
+          <tr><td>Контекст</td><td>нет, модель угадывает стек</td><td>стек, версии, нужные файлы</td></tr>
+          <tr><td>Задача</td><td>размытая или сразу пять</td><td>одна, конкретная</td></tr>
+          <tr><td>Данные</td><td>«не работает»</td><td>код, ошибка целиком, тип данных</td></tr>
+          <tr><td>Ограничения</td><td>нет</td><td>что можно и нельзя использовать</td></tr>
+          <tr><td>Формат</td><td>любой</td><td>«два файла целиком», «список», «сначала план»</td></tr>
+          <tr><td>Результат</td><td>красиво, но не подходит проекту</td><td>можно вставить и проверить</td></tr>
+        </tbody>
+      </table></div>
+    </section>
+    <section id="f-assistants">
+      <div class="step-head"><span class="step-num">13.4</span><h2>ChatGPT, DeepSeek, Qwen, Copilot как ассистенты разработчика</h2></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Ассистент</th><th>Кто делает</th><th>Сильные стороны</th><th>О чём помнить</th></tr></thead>
+        <tbody>
+          <tr><td><b>ChatGPT</b><br><a href="https://chatgpt.com" target="_blank" rel="noopener">chatgpt.com</a></td><td>OpenAI</td><td>Универсальный: код, объяснения, скриншоты и файлы, поиск в интернете</td><td>Бесплатный тариф ограничен по числу запросов к сильным моделям</td></tr>
+          <tr><td><b>DeepSeek</b><br><a href="https://chat.deepseek.com" target="_blank" rel="noopener">chat.deepseek.com</a></td><td>DeepSeek (Китай)</td><td>Хорошо пишет код и рассуждает (режим DeepThink), бесплатный чат, дешёвый API, открытые модели</td><td>Данные хранятся на серверах в Китае — рабочий код и личные данные не отправляем. В часы пик бывает перегружен</td></tr>
+          <tr><td><b>Qwen</b><br><a href="https://chat.qwen.ai" target="_blank" rel="noopener">chat.qwen.ai</a></td><td>Alibaba</td><td>Семейство моделей: <b>Qwen-Turbo</b> — быстрая и дешёвая для простых задач, есть отдельные модели для кода, открытые веса</td><td>Turbo заметно слабее старших моделей на сложных задачах</td></tr>
+          <tr><td><b>GitHub Copilot</b></td><td>GitHub / Microsoft</td><td>Живёт в редакторе: видит проект, дополняет код на лету, правит файлы в режиме агента. Можно выбрать модель (GPT, Claude, Gemini)</td><td>Бесплатный тариф с лимитом. Студентам — бесплатно через GitHub Education</td></tr>
+        </tbody>
+      </table></div>
+      <div class="note"><span class="note-label">Всё меняется</span><p>Названия моделей, лимиты и тарифы меняются каждые несколько месяцев — актуальное смотрите на сайтах. Принципы работы с ними не меняются.</p></div>
+      <h3>Чат в браузере или ассистент в редакторе?</h3>
+      <div class="compare">
+        <div><b>Чат в браузере</b><p>Вопросы, объяснения, разбор ошибки, кусочек кода. Видит только то, что вы вставили — контекст собираем руками.</p></div>
+        <div><b>Ассистент в редакторе</b><p>Видит файлы проекта, дополняет код по мере набора, сам правит несколько файлов и запускает команды.</p></div>
+      </div>
+      <h3>Copilot в VS Code</h3>
+      <p>Ставим расширение <b>GitHub Copilot</b> и входим через аккаунт GitHub.</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Возможность</th><th>Как вызвать</th><th>Для чего</th></tr></thead>
+        <tbody>
+          <tr><td>Автодополнение</td><td>просто печатаем: <code>Tab</code> — принять, <code>Esc</code> — отклонить</td><td>шаблонный и повторяющийся код</td></tr>
+          <tr><td>Правка на месте</td><td>выделить код → <code>Ctrl+I</code> / <code>Cmd+I</code></td><td>«добавь типы», «вынеси в хук», «переведи на SCSS-модуль»</td></tr>
+          <tr><td>Чат</td><td><code>Ctrl+Alt+I</code> / <code>Ctrl+Cmd+I</code></td><td>вопросы по коду и проекту</td></tr>
+          <tr><td>Режим агента</td><td>в чате переключить на <b>Agent</b></td><td>многошаговые задачи: правит несколько файлов, запускает <code>npm run build</code></td></tr>
+          <tr><td>Контекст</td><td><code>#</code> в чате: <code>#file</code>, <code>#codebase</code>, выделенный код</td><td>показываем, какие файлы смотреть</td></tr>
+        </tbody>
+      </table></div>
+      <p>Комментарий тоже работает как промпт. Пишем его — и Copilot предлагает реализацию:</p>
+      <div class="code"><div class="code-head"><span class="file">src/hooks/useDebounce.ts</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-ts">// Хук useDebounce: возвращает value, но обновляет его не чаще, чем раз в delay мс
+export const useDebounce = &lt;T,&gt;(value: T, delay = 300) =&gt; {
+  // ← здесь Copilot предложит useState + useEffect с setTimeout</code></pre></div>
+      <div class="note warn"><span class="note-label">Безопасность</span><p>Не вставляйте в чаты <code>.env</code>, токены, пароли, данные пользователей и код работодателя, если это не разрешено. Всё, что отправлено, уходит на чужой сервер и, в зависимости от тарифа и настроек, может использоваться для обучения моделей.</p></div>
+    </section>
+    <section id="f-ide">
+      <div class="step-head"><span class="step-num">13.5</span><h2>Современные AI IDE: Cursor, Windsurf, Lovable</h2></div>
+      <p><b>AI IDE</b> — редактор, в который AI встроен глубже, чем плагин: он индексирует весь проект, сам правит несколько файлов, запускает команды в терминале, видит ошибки TypeScript и линтера и исправляет их.</p>
+      <h3>Cursor</h3>
+      <ul>
+        <li><b>Форк VS Code</b>: при первом запуске переносит расширения, настройки и горячие клавиши.</li>
+        <li><b>Tab</b> — предсказывает не только продолжение строки, но и следующую правку: поменяли пропс в одном месте — предложит поменять и в остальных.</li>
+        <li><code>Ctrl+K</code> / <code>Cmd+K</code> — правка выделенного кода по инструкции.</li>
+        <li><code>Ctrl+L</code> / <code>Cmd+L</code> — панель чата и <b>агента</b>: план, правки в нескольких файлах, diff с кнопками Accept / Reject, запуск команд.</li>
+        <li><code>@</code> — подключить контекст: файл, папку, документацию, поиск в интернете.</li>
+        <li>Правила проекта — <code>.cursor/rules/</code> или <code>AGENTS.md</code> (13.6).</li>
+      </ul>
+      <h3>Windsurf</h3>
+      <ul>
+        <li>Тоже <b>форк VS Code</b> с похожими возможностями: дополнения, агент <b>Cascade</b>, который сам ищет нужные файлы, правит код и запускает команды.</li>
+        <li>Умеет запоминать договорённости между сессиями (memories), правила проекта — в <code>.windsurf/rules/</code>.</li>
+        <li>Альтернатива Cursor — выбирайте по удобству и тарифу.</li>
+      </ul>
+      <h3>Lovable</h3>
+      <ul>
+        <li><b>Не редактор, а сервис в браузере</b>: описываем приложение текстом (можно приложить скриншот) — получаем работающий сайт с превью.</li>
+        <li>Генерирует <b>React + TypeScript + Vite + Tailwind CSS + shadcn/ui</b>, подключает Supabase (база данных, авторизация).</li>
+        <li>Код синхронизируется с GitHub — его можно забрать и продолжить в обычном редакторе.</li>
+        <li>Похожие сервисы: <b>v0</b> (Vercel), <b>Bolt.new</b>.</li>
+      </ul>
+      <h3>Сравнение</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th></th><th>Copilot в VS Code</th><th>Cursor</th><th>Windsurf</th><th>Lovable</th></tr></thead>
+        <tbody>
+          <tr><td>Что это</td><td>плагин к редактору</td><td>редактор (форк VS Code)</td><td>редактор (форк VS Code)</td><td>конструктор в браузере</td></tr>
+          <tr><td>Работает с вашим проектом</td><td>да</td><td>да</td><td>да</td><td>создаёт свой, можно выгрузить в GitHub</td></tr>
+          <tr><td>Стек</td><td>любой</td><td>любой</td><td>любой</td><td>свой: Tailwind + shadcn/ui</td></tr>
+          <tr><td>Лучше всего для</td><td>дополнения и чат в привычном редакторе</td><td>ежедневной разработки с агентом</td><td>то же, альтернатива Cursor</td><td>прототипов и MVP за минуты</td></tr>
+          <tr><td>Нужно уметь программировать</td><td>да</td><td>да</td><td>да</td><td>для старта — нет, для доработки — да</td></tr>
+        </tbody>
+      </table></div>
+      <div class="note"><span class="note-label">Не только IDE</span><p>Есть и консольные агенты — <b>Claude Code</b>, <b>Codex CLI</b>, <b>Gemini CLI</b>. Идея та же, только работают в терминале и встраиваются в любой редактор.</p></div>
+      <h3>Как работает агент</h3>
+      <div class="code"><div class="code-head"><span class="file">Схема</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">Задача → читает файлы проекта → составляет план → правит файлы
+       → запускает команды (npm run build, npm test) → видит ошибки → исправляет
+       → показывает diff → вы принимаете или отклоняете</code></pre></div>
+      <div class="note warn"><span class="note-label">Важно</span><p>Агент может переписать больше, чем нужно. Работаем через git: <b>перед задачей — коммит</b>, после — смотрим <code>git diff</code>. Команды в терминале подтверждаем вручную, не включаем «разрешить всё».</p></div>
+    </section>
+    <section id="f-rules">
+      <div class="step-head"><span class="step-num">13.6</span><h2>Правила проекта: чтобы AI писал «как у нас»</h2></div>
+      <p>Каждый раз писать «у нас MUI 9 и SCSS Modules» надоедает. Правила кладут в файл в корне проекта — инструмент сам добавляет его в каждый запрос.</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Инструмент</th><th>Файл правил</th></tr></thead>
+        <tbody>
+          <tr><td>Многие агенты (Copilot, Cursor, Codex и др.)</td><td><code>AGENTS.md</code> — общий формат</td></tr>
+          <tr><td>GitHub Copilot</td><td><code>.github/copilot-instructions.md</code></td></tr>
+          <tr><td>Cursor</td><td><code>.cursor/rules/*.mdc</code></td></tr>
+          <tr><td>Windsurf</td><td><code>.windsurf/rules/*.md</code></td></tr>
+          <tr><td>Claude Code</td><td><code>CLAUDE.md</code></td></tr>
+        </tbody>
+      </table></div>
+      <p>Пример для нашего блога:</p>
+      <div class="code"><div class="code-head"><span class="file">AGENTS.md</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none"># react-blog
+
+## Стек
+- React 19 + TypeScript, Vite 8
+- UI — MUI 9, стили — SCSS Modules (`Имя.module.scss`). Без Tailwind и inline-стилей
+- Состояние — Redux Toolkit, запросы — RTK Query (`src/store/api`)
+- Роутинг — React Router 8, импорт только из `react-router` (не `react-router-dom`)
+- Формы — Formik + Yup
+- Тесты — Vitest + Testing Library + MSW, E2E — Playwright
+
+## Правила
+- Только функциональные компоненты и хуки
+- Компонент — папка `src/components/Имя/` с `Имя.tsx` и `Имя.module.scss`
+- Адреса страниц — только через `PATHS` из `src/paths.ts`
+- Цвета — из темы MUI: в `sx` через `theme`, в SCSS через `var(--mui-palette-…)`
+- Адрес API — из `import.meta.env.VITE_API_URL`
+- Новые зависимости не добавлять без согласования
+
+## Команды
+- `npm run dev` — запуск
+- `npm run build` — проверка типов и сборка
+- `npm test` — тесты
+- `npm run lint` — линтер
+
+## Перед тем как закончить
+- `npm run build` и `npm test` проходят без ошибок</code></pre></div>
+      <div class="note"><span class="note-label">Правило</span><p>Пишите правила коротко и конкретно. «Пиши хороший код» — бесполезно. «Импорт из <code>react-router</code>, не <code>react-router-dom</code>» — работает.</p></div>
+    </section>
+    <section id="f-layout">
+      <div class="step-head"><span class="step-num">13.7</span><h2>Как ускорить вёрстку и стилизацию</h2></div>
+      <p>Порядок работы:</p>
+      <ol class="rules">
+        <li><b>Источник</b> — скриншот, макет из Figma или текстовое описание.</li>
+        <li><b>Промпт</b> с контекстом. Правила проекта подхватятся сами.</li>
+        <li><b>Коммит перед генерацией</b> — чтобы было куда откатиться.</li>
+        <li><b>Проверка в браузере</b> — светлая и тёмная тема, ширина 360, 768 и 1280px.</li>
+        <li><b>Доработка маленькими промптами</b> — по одному изменению.</li>
+      </ol>
+      <h3>Пример: страница «О проекте» по скриншоту</h3>
+      <p>Прикладываем скриншот макета в чат Copilot или Cursor и пишем:</p>
+      <div class="code"><div class="code-head"><span class="file">Промпт</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">[прикреплён скриншот макета]
+
+Сверстай страницу AboutPage (src/pages/AboutPage/AboutPage.tsx) по скриншоту.
+Блоки: заголовок и подзаголовок, три карточки «что умеет блог» с иконками,
+кнопка «На главную».
+
+- Компоненты MUI 9: Typography, Card, Button, иконки из @mui/icons-material.
+- Раскладка карточек — CSS grid в AboutPage.module.scss: 3 колонки,
+  уже md (900px) — одна колонка.
+- Цвета — только CSS-переменные темы MUI, страница должна нормально
+  выглядеть в тёмной теме.
+- Кнопка ведёт на "/" через Link из 'react-router'.
+
+Ответ: два файла целиком.</code></pre></div>
+      <p>Примерно такой результат стоит ожидать:</p>
+      <div class="code"><div class="code-head"><span class="file">src/pages/AboutPage/AboutPage.tsx</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-tsx">import { Link } from 'react-router';
+import { Button, Card, CardContent, Typography } from '@mui/material';
+import ArticleOutlinedIcon from '@mui/icons-material/ArticleOutlined';
+import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
+import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
+import styles from './AboutPage.module.scss';
+
+const FEATURES = [
+  { icon: &lt;ArticleOutlinedIcon /&gt;, title: 'Посты', text: 'Лента, страница поста, создание и редактирование с картинкой.' },
+  { icon: &lt;LockOutlinedIcon /&gt;, title: 'Авторизация', text: 'Регистрация, вход по JWT, защищённые страницы.' },
+  { icon: &lt;DarkModeOutlinedIcon /&gt;, title: 'Две темы', text: 'Светлая и тёмная, переключатель в шапке.' },
+];
+
+export const AboutPage = () =&gt; (
+  &lt;section className={styles.about}&gt;
+    &lt;Typography variant="h3" component="h1"&gt;О проекте&lt;/Typography&gt;
+    &lt;Typography variant="h6" color="text.secondary" className={styles.lead}&gt;
+      Учебный блог на React 19, TypeScript, MUI и Redux Toolkit.
+    &lt;/Typography&gt;
+
+    &lt;div className={styles.features}&gt;
+      {FEATURES.map(({ icon, title, text }) =&gt; (
+        &lt;Card key={title} variant="outlined" className={styles.card}&gt;
+          &lt;CardContent&gt;
+            &lt;span className={styles.icon}&gt;{icon}&lt;/span&gt;
+            &lt;Typography variant="h6" component="h2" gutterBottom&gt;{title}&lt;/Typography&gt;
+            &lt;Typography variant="body2" color="text.secondary"&gt;{text}&lt;/Typography&gt;
+          &lt;/CardContent&gt;
+        &lt;/Card&gt;
+      ))}
+    &lt;/div&gt;
+
+    &lt;Button component={Link} to="/" variant="contained" size="large"&gt;
+      На главную
+    &lt;/Button&gt;
+  &lt;/section&gt;
+);</code></pre></div>
+      <div class="code"><div class="code-head"><span class="file">src/pages/AboutPage/AboutPage.module.scss</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-scss">.about {
+  display: grid;
+  gap: 24px;
+  justify-items: start;
+  padding-block: 32px;
+}
+
+.lead {
+  max-width: 640px;
+}
+
+.features {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  width: 100%;
+
+  // md в теме MUI — 900px
+  @media (max-width: 899.98px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.card {
+  transition: transform 0.2s, box-shadow 0.2s;
+
+  &amp;:hover {
+    transform: translateY(-4px);
+    box-shadow: var(--mui-shadows-4);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+
+    &amp;:hover {
+      transform: none;
+    }
+  }
+}
+
+.icon {
+  display: inline-grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  margin-bottom: 12px;
+  border-radius: 50%;
+  color: var(--mui-palette-primary-main);
+  background: rgba(var(--mui-palette-primary-mainChannel) / 0.12);
+}</code></pre></div>
+      <p>Переменные <code>--mui-palette-…</code> и <code>--mui-shadows-…</code> есть, потому что в <code>theme.ts</code> включено <code>cssVariables</code>. В тёмной теме они меняются сами.</p>
+      <p>Дальше — <b>доработки маленькими шагами</b>, по одной в промпте:</p>
+      <ul>
+        <li>«Иконки 40px, круг на 8px больше иконки»</li>
+        <li>«Добавь плавное появление карточек по очереди, учти <code>prefers-reduced-motion</code>»</li>
+        <li>«Сравни результат со скриншотом: что отличается? Только список, без кода»</li>
+      </ul>
+      <h3>Полезные запросы для стилизации</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Задача</th><th>Промпт</th></tr></thead>
+        <tbody>
+          <tr><td>Адаптив</td><td>«Сделай блок адаптивным: на 360px без горизонтального скролла, брейкпоинты из темы MUI»</td></tr>
+          <tr><td>Тёмная тема</td><td>«Найди в этих стилях захардкоженные цвета и замени на переменные темы MUI»</td></tr>
+          <tr><td>Переезд стилей</td><td>«Перенеси стили из <code>sx</code> в SCSS-модуль» (или наоборот)</td></tr>
+          <tr><td>Анимации</td><td>«Hover-эффект: подъём на 4px и тень, transition 200ms, учти prefers-reduced-motion»</td></tr>
+          <tr><td>CSS-загадки</td><td>«Почему длинный заголовок вылезает за карточку? &lt;код&gt;» — частый ответ: <code>min-width: 0</code> у flex-элемента</td></tr>
+          <tr><td>Доступность</td><td>«Проверь разметку: alt у картинок, aria-label у кнопок-иконок, фокус с клавиатуры, контраст»</td></tr>
+          <tr><td>Вёрстка из данных</td><td>«Вот JSON с данными — сделай таблицу на MUI Table с сортировкой по дате»</td></tr>
+        </tbody>
+      </table></div>
+      <h3>Макет в Figma</h3>
+      <p>Если дизайн в Figma, у агента может быть прямой доступ к макету через <b>Figma MCP</b>: вставляем ссылку на фрейм, и агент сам читает размеры, цвета, шрифты и тексты. Без него — скриншот плюс значения из режима Dev Mode (цвета, отступы, размеры шрифтов) текстом.</p>
+    </section>
+    <section id="f-prototype">
+      <div class="step-head"><span class="step-num">13.8</span><h2>Прототипирование с AI</h2></div>
+      <p>Прототип нужен, чтобы <b>быстро проверить идею</b>: показать заказчику, сравнить два варианта интерфейса, понять, нужна ли фича. Прототип — не production-код.</p>
+      <h3>Шаг 1. Прототип в Lovable (или v0, Bolt)</h3>
+      <div class="code"><div class="code-head"><span class="file">Промпт для Lovable</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">Сделай прототип блога для разработчиков.
+Страницы: лента постов (карточки с картинкой, датой, заголовком, тегами),
+страница поста, форма входа, форма создания поста с загрузкой картинки.
+Стиль: светлая и тёмная тема, акцентный цвет #1976d2, шрифт Golos Text.
+Данные пока моковые, без бэкенда.</code></pre></div>
+      <p>Через пару минут — работающий сайт с превью. Дорабатываем в том же чате: «добавь поиск по ленте», «сделай карточки компактнее», «на мобильном меню — в бургер».</p>
+      <h3>Шаг 2. Решаем, что дальше</h3>
+      <div class="compare">
+        <div><b>Прототип</b><p>Быстро, «лишь бы работало». Свой стек (Tailwind + shadcn/ui), моковые данные. Хорош, чтобы показать и обсудить.</p></div>
+        <div><b>Production</b><p>Наш стек и правила, настоящий API, тесты, обработка ошибок. Код, за который вы отвечаете.</p></div>
+      </div>
+      <p>Понравившиеся экраны <b>переносим в свой проект через AI IDE</b>:</p>
+      <div class="code"><div class="code-head"><span class="file">Промпт</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">Вот компонент из прототипа (React + Tailwind):
+"""
+&lt;код&gt;
+"""
+Перепиши его под наш проект по правилам из AGENTS.md:
+MUI 9 + SCSS Modules, тип Post из src/types/post.ts.
+Логику и разметку сохрани, Tailwind-классы убери.</code></pre></div>
+      <h3>Новая фича в своём проекте: план → шаги</h3>
+      <p>Большую задачу агенту даём не целиком, а через план:</p>
+      <div class="code"><div class="code-head"><span class="file">Промпт</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">Хочу добавить страницу «Избранное»: кнопка-сердечко на карточке поста,
+список избранного на /favorites, хранение в localStorage.
+
+Сначала изучи проект и предложи план: какие файлы создашь, какие изменишь.
+Код пока не пиши.</code></pre></div>
+      <p>Читаем план, правим («slice для избранного не нужен, хватит хука») и дальше: «делай шаг 1» → проверяем → коммит → «шаг 2» → …</p>
+    </section>
+    <section id="f-check">
+      <div class="step-head"><span class="step-num">13.9</span><h2>Проверяем код от AI</h2></div>
+      <p>Код от AI — как код от нового коллеги: скорее всего рабочий, но проверить нужно.</p>
+      <ol class="rules">
+        <li><b>Прочитайте diff целиком.</b> Непонятная строка — спросите «объясни эту строку» или не принимайте.</li>
+        <li><code>npm run build</code> — типы сходятся.</li>
+        <li><code>npm run lint</code> — линтер доволен.</li>
+        <li><code>npm test</code> — старые тесты не сломались.</li>
+        <li><b>Браузер</b> — обе темы, мобильная ширина, консоль без ошибок и предупреждений.</li>
+        <li><b>Незнакомые API и пакеты</b> — проверяем по документации. Пакет вообще существует? Сколько у него скачиваний?</li>
+        <li><b>Коммит маленькими порциями</b> — одна задача, один коммит.</li>
+      </ol>
+      <div class="note warn"><span class="note-label">Выдуманные пакеты</span><p>Модели иногда выдумывают названия npm-пакетов, а злоумышленники регистрируют такие имена с вредоносным кодом (это называют slopsquatting). Перед <code>npm install</code> незнакомого пакета откройте его страницу на <a href="https://www.npmjs.com" target="_blank" rel="noopener">npmjs.com</a>.</p></div>
+      <div class="note"><span class="note-label">Помните</span><p>Отвечаете за код вы, а не AI. На ревью и на собеседовании «так сгенерировал Copilot» — не аргумент.</p></div>
+    </section>
+    <section id="f-practice">
+      <div class="step-head"><span class="step-num">13.10</span><h2>Практика</h2></div>
+      <ol class="rules">
+        <li>Перепишите промпт «сделай форму регистрации» по шаблону из 13.2. Отправьте его в два ассистента (например, ChatGPT и DeepSeek) и сравните ответы.</li>
+        <li>Создайте в <code>react-blog</code> файл <code>AGENTS.md</code> (или <code>.github/copilot-instructions.md</code>) по примеру из 13.6. Попросите ассистента сделать любой маленький компонент и проверьте, соблюдает ли он правила.</li>
+        <li>С помощью Copilot или Cursor сверстайте страницу <code>AboutPage</code> по 13.7. Проверьте в тёмной теме и на ширине 360px.</li>
+        <li>Поймайте галлюцинацию: спросите ассистента, как сделать сетку на <code>Grid</code> в MUI 9 и ссылку в React Router 8. Сверьте ответ с документацией.</li>
+        <li>Сделайте прототип блога в Lovable по промпту из 13.8 и перенесите один экран в свой проект.</li>
+      </ol>
+    </section>
+    <section id="f-mistakes">
+      <div class="step-head"><span class="step-num">13.11</span><h2>Частые ошибки</h2></div>
+      <ul class="mistakes">
+        <li><b>Промпт без контекста</b>«Сделай карточку». Модель додумывает стек: Tailwind вместо SCSS, JS вместо TS, <code>react-router-dom</code> вместо <code>react-router</code>.</li>
+        <li><b>Принимаем код, не читая</b>Через неделю в проекте код, который никто не понимает, и баги, которые никто не может найти.</li>
+        <li><b>Один гигантский промпт</b>«Сделай весь блог». Модель теряется, код не собирается. Маленькие шаги и план.</li>
+        <li><b>Бесконечный чат</b>Через пару часов модель «забывает» начало и путается. Новая задача — новый чат, постоянные договорённости — в правила проекта.</li>
+        <li><b>Спорим вместо того, чтобы дать данные</b>«Нет, не так» десять раз подряд. Лучше показать ошибку целиком, пример нужного кода или ссылку на документацию.</li>
+        <li><b>Секреты в чате</b><code>.env</code>, токены, пароли, данные пользователей уходят на чужой сервер.</li>
+        <li><b>Верим на слово</b>Несуществующие пропсы, устаревший синтаксис, выдуманные пакеты. Проверяем документацией и запуском.</li>
+        <li><b>Агенту разрешили всё</b>Без коммита перед задачей и без просмотра команд. Если что-то пошло не так, откатиться некуда.</li>
+        <li><b>Скриншот кода вместо текста</b>Модель распознаёт его хуже. Код и ошибки — текстом, скриншот — для вёрстки.</li>
+        <li><b>Учимся только через AI</b>Копируем, не понимая. Просите объяснить, а не только сделать. AI ускоряет того, кто понимает, что делает, — и запутывает того, кто не понимает.</li>
       </ul>
     </section>
 

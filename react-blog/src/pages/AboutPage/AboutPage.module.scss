@@ -1,0 +1,50 @@
+.about {
+  display: grid;
+  gap: 24px;
+  justify-items: start;
+  padding-block: 32px;
+}
+
+.lead {
+  max-width: 640px;
+}
+
+.features {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  width: 100%;
+
+  // md в теме MUI — 900px
+  @media (max-width: 899.98px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.card {
+  transition: transform 0.2s, box-shadow 0.2s;
+
+  &:hover {
+    transform: translateY(-4px);
+    box-shadow: var(--mui-shadows-4);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+
+    &:hover {
+      transform: none;
+    }
+  }
+}
+
+.icon {
+  display: inline-grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  margin-bottom: 12px;
+  border-radius: 50%;
+  color: var(--mui-palette-primary-main);
+  background: rgba(var(--mui-palette-primary-mainChannel) / 0.12);
+}
