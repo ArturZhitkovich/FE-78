@@ -50,3 +50,10 @@ export interface PreviewItem {
   image: string;
   title: string;
 }
+
+export interface MyPostsState {
+  posts: PostModel[];
+  count: number;
+  loading: boolean;
+  error: string | null;
+}

@@ -1,68 +1,96 @@
 import { createAsyncThunk, createSlice } from '@reduxjs/toolkit';
 import type { UserProfile } from '../types';
+import { authFetch, clearTokens, getAccessToken, saveTokens } from '../api/auth';
 
 interface ProfileState {
   user: UserProfile | null;
   loading: boolean;
+  loginLoading: boolean;
   error: string | null;
 }
 
-// The `/auth/users/me/` endpoint is protected by a JWT. Until the project has
-// a real sign-in flow, the demo profile from the course mock is shown instead;
-// if an access token is present it is used for the real request.
-const DEMO_PROFILE: UserProfile = {
-  id: 1,
-  username: 'artem',
-  email: 'artemm@gmail.com',
-  fullName: 'Artem Milkin',
-  courseGroup: 1,
+interface LoginCredentials {
+  email: string;
+  password: string;
+}
+
+interface UserResponse {
+  id: number;
+  username: string;
+  email: string;
+  first_name?: string;
+  last_name?: string;
+  full_name?: string;
+  course_group?: number | null;
+}
+
+const toProfile = (data: UserResponse): UserProfile => {
+  const composedName = [data.first_name, data.last_name].filter(Boolean).join(' ');
+  const fullName = data.full_name?.trim() || composedName.trim();
+
+  return {
+    id: data.id,
+    username: data.username,
+    email: data.email,
+    fullName: fullName || undefined,
+    courseGroup: data.course_group ?? null,
+  };
 };
 
-const readAccessToken = (): string | null => {
-  try {
-    return localStorage.getItem('access');
-  } catch {
-    return null;
-  }
-};
-
-export const fetchProfile = createAsyncThunk<UserProfile, void, { rejectValue: string }>(
+export const fetchProfile = createAsyncThunk<UserProfile | null, void, { rejectValue: string }>(
   'profile/fetchProfile',
   async (_, { rejectWithValue }) => {
-    const token = readAccessToken();
-
-    if (!token) {
-      return DEMO_PROFILE;
+    if (!getAccessToken()) {
+      return null;
     }
 
     try {
-      const response = await fetch('/api/auth/users/me/', {
-        method: 'GET',
-        headers: {
-          Accept: 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-      });
+      const response = await authFetch('/api/auth/users/me/');
+
+      if (response.status === 401) {
+        clearTokens();
+        return null;
+      }
 
       if (!response.ok) {
         throw new Error(`Error: ${response.status} ${response.statusText}`);
       }
 
-      const data = (await response.json()) as {
-        id: number;
-        username: string;
-        email: string;
-        course_group?: number | null;
-      };
-
-      return {
-        id: data.id,
-        username: data.username,
-        email: data.email,
-        courseGroup: data.course_group ?? null,
-      };
+      return toProfile((await response.json()) as UserResponse);
     } catch (error: unknown) {
       return rejectWithValue(error instanceof Error ? error.message : 'Failed to load profile');
+    }
+  },
+);
+
+export const login = createAsyncThunk<void, LoginCredentials, { rejectValue: string }>(
+  'profile/login',
+  async ({ email, password }, { rejectWithValue }) => {
+    try {
+      const response = await fetch('/api/auth/jwt/create/', {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ email, password }),
+      });
+
+      if (!response.ok) {
+        const data = (await response.json().catch(() => null)) as Record<string, unknown> | null;
+        const details = data ? Object.values(data).flat().filter((item): item is string => typeof item === 'string') : [];
+        throw new Error(details.join(' ') || `Error: ${response.status} ${response.statusText}`);
+      }
+
+      const data = (await response.json()) as { access?: string; refresh?: string };
+
+      if (!data.access) {
+        throw new Error('The server did not return an access token');
+      }
+
+      saveTokens(data.access, data.refresh);
+    } catch (error: unknown) {
+      return rejectWithValue(error instanceof Error ? error.message : 'Login failed');
     }
   },
 );
@@ -70,13 +98,19 @@ export const fetchProfile = createAsyncThunk<UserProfile, void, { rejectValue: s
 const initialState: ProfileState = {
   user: null,
   loading: false,
+  loginLoading: false,
   error: null,
 };
 
 const profileSlice = createSlice({
   name: 'profile',
   initialState,
-  reducers: {},
+  reducers: {
+    logout(state) {
+      state.user = null;
+      state.error = null;
+    },
+  },
   extraReducers: (builder) => {
     builder
       .addCase(fetchProfile.pending, (state) => {
@@ -90,8 +124,20 @@ const profileSlice = createSlice({
       .addCase(fetchProfile.rejected, (state, action) => {
         state.loading = false;
         state.error = action.payload ?? action.error.message ?? 'Failed to load profile';
+      })
+      .addCase(login.pending, (state) => {
+        state.loginLoading = true;
+        state.error = null;
+      })
+      .addCase(login.fulfilled, (state) => {
+        state.loginLoading = false;
+      })
+      .addCase(login.rejected, (state, action) => {
+        state.loginLoading = false;
+        state.error = action.payload ?? action.error.message ?? 'Login failed';
       });
   },
 });
 
+export const { logout } = profileSlice.actions;
 export default profileSlice.reducer;

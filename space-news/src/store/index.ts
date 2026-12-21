@@ -3,6 +3,7 @@ import postsReducer from './postsSlice';
 import favoritesReducer from './favoritesSlice';
 import previewReducer from './previewSlice';
 import profileReducer from './profileSlice';
+import myPostsReducer from './myPostsSlice';
 
 export const store = configureStore({
   reducer: {
@@ -10,6 +11,7 @@ export const store = configureStore({
     favorites: favoritesReducer,
     preview: previewReducer,
     profile: profileReducer,
+    myPosts: myPostsReducer,
   },
 });
 

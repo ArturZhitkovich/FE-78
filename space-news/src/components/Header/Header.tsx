@@ -17,6 +17,7 @@ import {
 } from '@mui/material';
 import {
   Article,
+  BookmarkBorder,
   Brightness4,
   Brightness7,
   Home,
@@ -27,7 +28,9 @@ import {
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { Typography } from '../UI/Typography';
 import { ProfileDialog } from '../Profile/ProfileDialog';
-import { useAppSelector } from '../../store/hooks';
+import { useAppDispatch, useAppSelector } from '../../store/hooks';
+import { logout } from '../../store/profileSlice';
+import { clearTokens } from '../../api/auth';
 
 interface HeaderProps {
   mode: 'light' | 'dark';
@@ -44,6 +47,7 @@ const getInitials = (name: string): string =>
 
 export const Header: React.FC<HeaderProps> = ({ mode, toggleTheme }) => {
   const navigate = useNavigate();
+  const dispatch = useAppDispatch();
   const user = useAppSelector((state) => state.profile.user);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -59,6 +63,13 @@ export const Header: React.FC<HeaderProps> = ({ mode, toggleTheme }) => {
   const openProfile = () => {
     setDrawerOpen(false);
     setProfileOpen(true);
+  };
+
+  const handleLogout = () => {
+    clearTokens();
+    dispatch(logout());
+    setDrawerOpen(false);
+    navigate('/');
   };
 
   return (
@@ -134,7 +145,7 @@ export const Header: React.FC<HeaderProps> = ({ mode, toggleTheme }) => {
                   </Typography>
                 </Box>
               ) : (
-                <Button onClick={() => navigate('/register')} variant="text" color="inherit" sx={{ fontWeight: 600, fontSize: '1rem' }}>
+                <Button onClick={() => navigate('/login')} variant="text" color="inherit" sx={{ fontWeight: 600, fontSize: '1rem' }}>
                   LOG IN
                 </Button>
               )}
@@ -160,6 +171,10 @@ export const Header: React.FC<HeaderProps> = ({ mode, toggleTheme }) => {
               <ListItemIcon><Article /></ListItemIcon>
               <ListItemText primary="All posts" />
             </ListItemButton>
+            <ListItemButton onClick={() => goTo('/my-posts')}>
+              <ListItemIcon><BookmarkBorder /></ListItemIcon>
+              <ListItemText primary="My posts" />
+            </ListItemButton>
             <ListItemButton onClick={() => goTo('/search')}>
               <ListItemIcon><SearchIcon /></ListItemIcon>
               <ListItemText primary="Search" />
@@ -171,9 +186,20 @@ export const Header: React.FC<HeaderProps> = ({ mode, toggleTheme }) => {
           </List>
           <Divider />
           <List>
-            <ListItemButton onClick={() => goTo('/register')}>
-              <ListItemText primary="Log in / Sign up" />
-            </ListItemButton>
+            {user ? (
+              <ListItemButton onClick={handleLogout}>
+                <ListItemText primary="Log out" />
+              </ListItemButton>
+            ) : (
+              <>
+                <ListItemButton onClick={() => goTo('/login')}>
+                  <ListItemText primary="Log in" />
+                </ListItemButton>
+                <ListItemButton onClick={() => goTo('/register')}>
+                  <ListItemText primary="Sign up" />
+                </ListItemButton>
+              </>
+            )}
           </List>
         </Box>
       </Drawer>

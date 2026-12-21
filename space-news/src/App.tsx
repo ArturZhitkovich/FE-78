@@ -12,6 +12,8 @@ import { HomePage } from './pages/HomePage';
 import { AllPostsPage } from './pages/AllPostsPage';
 import { SearchPage } from './pages/SearchPage';
 import { RegisterPage } from './pages/RegisterPage';
+import { LoginPage } from './pages/LoginPage';
+import { MyPostsPage } from './pages/MyPostsPage';
 import { PostPage } from './pages/PostPage';
 
 function AppContent() {
@@ -46,6 +48,8 @@ function AppContent() {
             <Route path="/" element={<HomePage />} />
             <Route path="/posts" element={<AllPostsPage />} />
             <Route path="/search" element={<SearchPage />} />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/my-posts" element={<MyPostsPage />} />
             <Route path="/register" element={<RegisterPage />} />
             <Route path="/post/:id" element={<PostPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
