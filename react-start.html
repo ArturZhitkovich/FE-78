@@ -694,6 +694,16 @@ details.solution[open] > summary { border-bottom: 1px solid var(--line); margin-
       <li><a href="#f-practice"><span>13.10</span>Практика</a></li>
       <li><a href="#f-mistakes"><span>13.11</span>Частые ошибки</a></li>
     </ol>
+    <p class="toc-group">Глава 14 · AI в работе</p>
+    <ol>
+      <li><a href="#g-debug"><span>14.1</span>Ищем баг с AI</a></li>
+      <li><a href="#g-tests"><span>14.2</span>Unit-тесты</a></li>
+      <li><a href="#g-explain"><span>14.3</span>Чужой код</a></li>
+      <li><a href="#g-docs"><span>14.4</span>Документация</a></li>
+      <li><a href="#g-mocks"><span>14.5</span>Моки и JSON</a></li>
+      <li><a href="#g-practice"><span>14.6</span>Практика</a></li>
+      <li><a href="#g-mistakes"><span>14.7</span>Частые ошибки</a></li>
+    </ol>
   </nav>
 
   <main>
@@ -8233,6 +8243,606 @@ MUI 9 + SCSS Modules, тип Post из src/types/post.ts.
         <li><b>Агенту разрешили всё</b>Без коммита перед задачей и без просмотра команд. Если что-то пошло не так, откатиться некуда.</li>
         <li><b>Скриншот кода вместо текста</b>Модель распознаёт его хуже. Код и ошибки — текстом, скриншот — для вёрстки.</li>
         <li><b>Учимся только через AI</b>Копируем, не понимая. Просите объяснить, а не только сделать. AI ускоряет того, кто понимает, что делает, — и запутывает того, кто не понимает.</li>
+      </ul>
+    </section>
+
+    <header class="chapter" id="ch14">
+      <p class="eyebrow">Глава 14</p>
+      <h2 class="chapter-title">AI в работе: баги, тесты, чужой код, документация и моки</h2>
+      <p>В главе 13 учились писать промпты. Теперь — пять задач, на которые у разработчика уходит много времени: найти баг и понять причину, написать тесты, разобраться в чужом коде, написать документацию и сделать моковые данные. Все примеры — на коде нашего блога.</p>
+    </header>
+    <section id="g-debug">
+      <div class="step-head"><span class="step-num">14.1</span><h2>Как найти баг с AI и объяснить, почему он возникает</h2></div>
+      <p>Самый частый промпт при отладке — «почини». Модель почти всегда что-то поменяет, и ошибка пропадёт. Но пропасть она может по-разному: причину устранили, или её просто спрятали. Поэтому сначала просим <b>объяснить причину</b>, и только потом — исправить.</p>
+      <h3>Алгоритм</h3>
+      <ol class="rules">
+        <li><b>Воспроизвести.</b> Найти точные шаги, после которых баг появляется каждый раз. Не воспроизводится — сначала ищем, при каких условиях он случается.</li>
+        <li><b>Собрать улики</b> (таблица ниже).</li>
+        <li><b>Спросить причину</b>, а не исправление: «код пока не меняй, объясни, почему так происходит».</li>
+        <li><b>Проверить гипотезу</b> — <code>console.log</code>, точка останова, вкладка Network. Объяснение от AI — это гипотеза, а не факт.</li>
+        <li><b>Минимальное исправление</b> — меняем ровно то, что вызывает баг.</li>
+        <li><b>Закрепить тестом</b>, который падал до исправления. Баг не вернётся незамеченным.</li>
+      </ol>
+      <h3>Что собрать перед вопросом</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Улика</th><th>Где взять</th></tr></thead>
+        <tbody>
+          <tr><td>Текст ошибки и stack trace</td><td>Console — целиком и текстом, не скриншотом</td></tr>
+          <tr><td>Запрос и ответ сервера</td><td>DevTools → Network: адрес, статус, тело ответа</td></tr>
+          <tr><td>Состояние</td><td>React DevTools (props, state), Redux DevTools (actions, store)</td></tr>
+          <tr><td>Шаги воспроизведения</td><td>«открыть /posts → ввести "react" → перейти на страницу 2»</td></tr>
+          <tr><td>Ожидание и факт</td><td>«ожидал 10 постов, вижу 0»</td></tr>
+          <tr><td>Что изменилось</td><td><code>git diff</code>, <code>git log -p</code> — с момента, когда работало</td></tr>
+          <tr><td>Что уже пробовали</td><td>чтобы AI не предлагал то же самое</td></tr>
+        </tbody>
+      </table></div>
+      <h3>Пример 1. Ошибки нет, но работает неправильно</h3>
+      <p>На странице <code>/posts</code> нет 10 самых новых постов: лента начинается с 11-го, а на последней странице пусто. В консоли чисто. В коде <code>PostsPage</code> кто-то написал:</p>
+      <div class="code"><div class="code-head"><span class="file">src/pages/PostsPage/PostsPage.tsx</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-tsx">const { data, isLoading } = useBlogPostsListQuery({
+  limit: LIMIT,
+  offset: LIMIT * page, // ← баг
+  search: debounced,
+  ordering,
+});</code></pre></div>
+      <p>Промпт:</p>
+      <div class="code"><div class="code-head"><span class="file">Промпт</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">Проект: React 19 + TypeScript, RTK Query, React Router 8.
+
+Баг: на /posts первая страница начинается с 11-го поста,
+на последней странице список пустой. Ошибок в консоли нет.
+В Network: GET /blog/posts/?limit=10&amp;offset=10&amp;ordering=-date
+
+Код PostsPage.tsx:
+"""
+&lt;файл целиком&gt;
+"""
+
+Код пока не исправляй. Объясни причину на конкретных числах:
+что придёт на страницах 1, 2 и 3. Потом предложи минимальное исправление.</code></pre></div>
+      <p>Хороший ответ выглядит примерно так:</p>
+      <div class="code"><div class="code-head"><span class="file">Ответ AI</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">page = 1 → offset = 10 · 1 = 10 → сервер пропускает посты 1–10
+page = 2 → offset = 20          → пропускает 1–20
+page = 3 → offset = 30          → постов 25, пропускает все → пусто
+
+Причина: страницы считаются с 1, а offset — с 0.
+Исправление: offset: LIMIT * (page - 1)</code></pre></div>
+      <p>Просьба «на конкретных числах» заставляет модель пройти по коду, а не угадывать. Проверяем сами: в Network на первой странице должен уйти <code>offset=0</code>.</p>
+      <h3>Пример 2. Бесконечные запросы</h3>
+      <p>Страница «Мои посты» без RTK Query, на <code>fetch</code>. Во вкладке Network — сотни одинаковых запросов, вентилятор ноутбука взлетает:</p>
+      <div class="code"><div class="code-head"><span class="file">MyPostsPage.tsx</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-tsx">export const MyPostsPage = () =&gt; {
+  const [posts, setPosts] = useState&lt;Post[]&gt;([]);
+  const [search, setSearch] = useState('');
+  const params = { limit: 10, search };
+
+  useEffect(() =&gt; {
+    fetch(buildQs(`${API}/blog/posts/`, params))
+      .then((res) =&gt; res.json())
+      .then((data) =&gt; setPosts(data.results));
+  }, [params]);
+
+  // …
+};</code></pre></div>
+      <div class="code"><div class="code-head"><span class="file">Промпт</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">Компонент шлёт запросы без остановки (Network: сотни GET /blog/posts/).
+Объясни по шагам, почему эффект срабатывает снова и снова.
+Предложи два способа исправить и скажи, какой лучше и почему.
+"""
+&lt;код компонента&gt;
+"""</code></pre></div>
+      <p>Суть ответа:</p>
+      <div class="code"><div class="code-head"><span class="file">Ответ AI</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">1. Рендер → создаётся НОВЫЙ объект params
+2. React сравнивает зависимости через Object.is: {…} !== {…} → эффект запускается
+3. Ответ пришёл → setPosts(новый массив) → новый рендер → шаг 1
+
+Исправление А: собрать params внутри эффекта, в зависимостях — [search]
+Исправление Б: const params = useMemo(() =&gt; ({ limit: 10, search }), [search])
+А проще: меньше кода, зависимость видна сразу.</code></pre></div>
+      <div class="note"><span class="note-label">Подсказка</span><p>Линтер (<code>react-hooks/exhaustive-deps</code>) пишет об этом сам: «The 'params' object makes the dependencies of useEffect Hook change on every render». В нашем блоге запросы идут через RTK Query — он сравнивает аргументы по значению, поэтому такой проблемы нет.</p></div>
+      <h3>Приёмы для отладки</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Приём</th><th>Промпт</th></tr></thead>
+        <tbody>
+          <tr><td><b>Сначала причина</b></td><td>«Код пока не меняй. Объясни, почему так происходит»</td></tr>
+          <tr><td><b>Несколько гипотез</b></td><td>«Назови 3 возможные причины, от самой вероятной. Для каждой — как проверить: какой <code>console.log</code> или breakpoint поставить»</td></tr>
+          <tr><td><b>Пройти по коду</b></td><td>«Пройди по коду построчно при <code>page = 1</code>: какие значения у переменных?»</td></tr>
+          <tr><td><b>Разница окружений</b></td><td>«Почему работает локально, но не в production?», «Почему ломается только после F5?»</td></tr>
+          <tr><td><b>Что изменилось</b></td><td>«Вот <code>git diff</code> с момента, когда работало. Какое изменение могло вызвать баг?»</td></tr>
+          <tr><td><b>Такие же ошибки</b></td><td>«Где ещё в проекте может быть такая же ошибка?» — агенту, который видит весь проект</td></tr>
+        </tbody>
+      </table></div>
+      <h3>Исправление или маскировка</h3>
+      <p>Модель любит «чинить» так, чтобы ошибка просто перестала быть видна. Такие правки отклоняем и спрашиваем причину:</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>AI предлагает</th><th>Что на самом деле</th></tr></thead>
+        <tbody>
+          <tr><td><code>post?.title ?? ''</code> везде подряд</td><td>ошибка исчезла, но пост так и не загрузился. Почему данных нет?</td></tr>
+          <tr><td><code>as any</code>, <code>// @ts-ignore</code></td><td>TypeScript предупреждал о настоящей проблеме</td></tr>
+          <tr><td><code>// eslint-disable-next-line react-hooks/exhaustive-deps</code></td><td>эффект будет работать со старыми данными</td></tr>
+          <tr><td>пустой <code>catch {}</code></td><td>ошибка по-прежнему случается, но мы о ней не узнаем</td></tr>
+          <tr><td><code>setTimeout(…, 100)</code>, «чтобы успело»</td><td>гонка, которая вернётся на медленном интернете</td></tr>
+          <tr><td><code>key={Math.random()}</code></td><td>компонент пересоздаётся на каждом рендере: теряет состояние и фокус</td></tr>
+        </tbody>
+      </table></div>
+      <h3>Отладка с агентом</h3>
+      <p>Агент в Cursor, Copilot или Claude Code сам читает файлы и запускает команды. Даём ему задачу по шагам:</p>
+      <div class="code"><div class="code-head"><span class="file">Промпт агенту</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">Баг: на /posts первая страница начинается с 11-го поста.
+1. Найди причину и объясни её. Код пока не меняй.
+2. Напиши тест, который воспроизводит баг. Запусти — он должен упасть.
+3. Исправь код минимально. Запусти все тесты — должны пройти.</code></pre></div>
+      <p>Тест, который получается на шаге 2 (лежит в проекте; <code>makePosts</code> — фабрика моковых постов из <a href="#g-mocks">14.5</a>):</p>
+      <div class="code"><div class="code-head"><span class="file">src/pages/PostsPage/PostsPage.test.tsx</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-tsx">import { describe, expect, it } from 'vitest';
+import { screen } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
+import { PostsPage } from './PostsPage';
+import { API, server } from '../../test/server';
+import { renderWithProviders } from '../../test/render';
+import { makePosts } from '../../test/factories';
+
+// «Сервер» с 25 постами: честно режет список по limit и offset из адреса
+const mockPostsServer = () =&gt; {
+  const posts = makePosts(25);
+
+  server.use(
+    http.get(`${API}/blog/posts/`, ({ request }) =&gt; {
+      const url = new URL(request.url);
+      const limit = Number(url.searchParams.get('limit') ?? 10);
+      const offset = Number(url.searchParams.get('offset') ?? 0);
+
+      return HttpResponse.json({
+        count: posts.length,
+        next: null,
+        previous: null,
+        results: posts.slice(offset, offset + limit),
+      });
+    }),
+  );
+
+  return posts;
+};
+
+describe('PostsPage: пагинация', () =&gt; {
+  it('первая страница начинается с первого поста', async () =&gt; {
+    const posts = mockPostsServer();
+    renderWithProviders(&lt;PostsPage /&gt;, { route: '/posts' });
+
+    expect(await screen.findByText(posts[0].title)).toBeInTheDocument();
+    expect(screen.queryByText(posts[10].title)).not.toBeInTheDocument();
+  });
+
+  it('вторая страница начинается с 11-го поста', async () =&gt; {
+    const posts = mockPostsServer();
+    renderWithProviders(&lt;PostsPage /&gt;, { route: '/posts?page=2' });
+
+    expect(await screen.findByText(posts[10].title)).toBeInTheDocument();
+    expect(screen.queryByText(posts[0].title)).not.toBeInTheDocument();
+  });
+});</code></pre></div>
+      <p>С <code>offset: LIMIT * page</code> оба теста падают, с <code>LIMIT * (page - 1)</code> — проходят.</p>
+      <div class="note"><span class="note-label">Подсказка</span><p>Если раньше работало, а теперь нет и непонятно, какой коммит виноват, поможет <code>git bisect</code>: git сам перебирает коммиты половинным делением, вы только отвечаете «хороший» или «плохой». Diff найденного коммита отдаём AI с вопросом «что здесь могло вызвать баг?».</p></div>
+    </section>
+    <section id="g-tests">
+      <div class="step-head"><span class="step-num">14.2</span><h2>AI пишет unit-тесты</h2></div>
+      <p>Писать тесты — та работа, которую AI делает хорошо: шаблонный код, много похожих сценариев. Но и ошибается он здесь незаметно: тест зелёный, а проверяет не то.</p>
+      <h3>Порядок работы</h3>
+      <ol class="rules">
+        <li><b>Сначала список сценариев</b>, без кода. Его легко прочитать и поправить.</li>
+        <li><b>Потом код</b> — по утверждённому списку.</li>
+        <li><b>Запускаем:</b> <code>npx vitest run</code>.</li>
+        <li><b>Ломаем код</b> и убеждаемся, что тест падает. Не упал — тест ничего не проверяет.</li>
+        <li><b>Читаем тесты</b> так же внимательно, как любой код от AI.</li>
+      </ol>
+      <h3>Пример: функции из <code>src/shared/jwt.ts</code></h3>
+      <div class="code"><div class="code-head"><span class="file">Промпт</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">Напиши unit-тесты на Vitest для src/shared/jwt.ts.
+Сначала только список сценариев: что проверяем и почему. Код пока не пиши.
+Обязательно: граничные случаи и испорченные данные.
+"""
+&lt;код jwt.ts&gt;
+"""</code></pre></div>
+      <p>Ответ — список, который мы проверяем глазами:</p>
+      <div class="code"><div class="code-head"><span class="file">Ответ AI</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">decodeJwt
+  1. корректный токен → payload
+  2. кириллица в payload (ради неё в коде TextDecoder)
+  3. строка без точек → null
+  4. payload не base64 → null
+  5. payload — base64, но не JSON → null
+isTokenExpired
+  6. токен живёт ещё час → false
+  7. токен уже истёк → true
+  8. до конца 5 секунд, запас по умолчанию 10 → true
+  9. тот же токен, запас 0 → false
+  10. мусор вместо токена → true</code></pre></div>
+      <p>Сценарии хорошие. Даём ещё два указания и просим код:</p>
+      <div class="code"><div class="code-head"><span class="file">Промпт</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">Сценарии подходят, пиши код.
+- Время замораживай через vi.useFakeTimers и vi.setSystemTime.
+- Токены собирай вспомогательной функцией прямо в тесте, без библиотек.</code></pre></div>
+      <div class="code"><div class="code-head"><span class="file">src/shared/jwt.test.ts</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-ts">import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { decodeJwt, isTokenExpired } from './jwt';
+
+// Собираем токен: header.payload.signature, части — в base64url.
+// Подпись не настоящая: decodeJwt её не проверяет
+const toBase64Url = (data: object) =&gt; {
+  const bytes = new TextEncoder().encode(JSON.stringify(data)); // UTF-8, чтобы работала кириллица
+  const base64 = btoa(String.fromCharCode(...bytes));
+  return base64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+};
+
+const makeToken = (payload: object) =&gt;
+  `${toBase64Url({ alg: 'HS256', typ: 'JWT' })}.${toBase64Url(payload)}.signature`;
+
+const NOW = new Date('2026-01-01T12:00:00Z');
+const nowSec = NOW.getTime() / 1000;
+
+describe('decodeJwt', () =&gt; {
+  it('возвращает payload корректного токена', () =&gt; {
+    const payload = { token_type: 'access', exp: 2000, iat: 1000, jti: 'abc', user_id: 7 };
+
+    expect(decodeJwt(makeToken(payload))).toEqual(payload);
+  });
+
+  it('читает кириллицу в payload', () =&gt; {
+    const token = makeToken({ user_id: 1, name: 'Иван' });
+
+    expect(decodeJwt(token)).toMatchObject({ name: 'Иван' });
+  });
+
+  it('возвращает null для строки без точек', () =&gt; {
+    expect(decodeJwt('not-a-token')).toBeNull();
+  });
+
+  it('возвращает null, если payload не base64', () =&gt; {
+    expect(decodeJwt('aaa.%%%.bbb')).toBeNull();
+  });
+
+  it('возвращает null, если payload не JSON', () =&gt; {
+    expect(decodeJwt(`aaa.${btoa('hello')}.bbb`)).toBeNull();
+  });
+});
+
+describe('isTokenExpired', () =&gt; {
+  // «замораживаем» Date.now(), иначе результат зависит от того, когда запущен тест
+  beforeEach(() =&gt; {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+  });
+
+  afterEach(() =&gt; {
+    vi.useRealTimers();
+  });
+
+  it('false, если токен живёт ещё час', () =&gt; {
+    expect(isTokenExpired(makeToken({ exp: nowSec + 3600 }))).toBe(false);
+  });
+
+  it('true, если токен уже истёк', () =&gt; {
+    expect(isTokenExpired(makeToken({ exp: nowSec - 1 }))).toBe(true);
+  });
+
+  it('true, если до конца меньше запаса в 10 секунд', () =&gt; {
+    expect(isTokenExpired(makeToken({ exp: nowSec + 5 }))).toBe(true);
+  });
+
+  it('false для того же токена при запасе 0', () =&gt; {
+    expect(isTokenExpired(makeToken({ exp: nowSec + 5 }), 0)).toBe(false);
+  });
+
+  it('true для испорченного токена', () =&gt; {
+    expect(isTokenExpired('garbage')).toBe(true);
+  });
+});</code></pre></div>
+      <h3>Проверяем, что тест ловит баги</h3>
+      <p>В <code>jwt.ts</code> временно уберём запас:</p>
+      <div class="code"><div class="code-head"><span class="file">src/shared/jwt.ts — временно ломаем</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-ts">// было:  return payload.exp * 1000 &lt; Date.now() + marginSec * 1000;
+return payload.exp * 1000 &lt; Date.now();</code></pre></div>
+      <p><code>npx vitest run src/shared/jwt</code> → тест «true, если до конца меньше запаса в 10 секунд» падает. Значит, тест действительно проверяет запас. Возвращаем код обратно.</p>
+      <div class="note"><span class="note-label">Подсказка</span><p>Этот приём называется <b>мутационным тестированием</b>: портим код и смотрим, заметят ли тесты. Для больших проектов есть инструменты, которые делают это автоматически, например Stryker.</p></div>
+      <h3>Тесты для компонентов</h3>
+      <p>Промпт для компонента — с рендером через <code>renderWithProviders</code> и сетью через MSW — разобран в главе 13 (<a href="#f-examples">13.3</a>, пример 5). Главное: перечислить сценарии и попросить искать элементы <b>по роли и тексту</b>, как их видит пользователь.</p>
+      <h3>Что не так с тестами от AI</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Признак</th><th>Пример</th><th>Чем плохо</th></tr></thead>
+        <tbody>
+          <tr><td><b>Тест проверяет мок</b></td><td>замокали <code>decodeJwt</code>, проверяем, что <code>decodeJwt</code> вернул то, что замокали</td><td>настоящий код не выполняется вообще</td></tr>
+          <tr><td><b>Слабая проверка</b></td><td><code>expect(result).toBeDefined()</code></td><td>пройдёт почти с любым результатом</td></tr>
+          <tr><td><b>Повторяет реализацию</b></td><td><code>expect(offset).toBe(LIMIT * (page - 1))</code></td><td>ошибка в формуле повторится в тесте. Пишите готовые числа: <code>toBe(10)</code></td></tr>
+          <tr><td><b>Ищет по классам и <code>data-testid</code></b></td><td><code>container.querySelector('.card')</code></td><td>ломается при смене вёрстки, хотя для пользователя всё работает</td></tr>
+          <tr><td><b>Снимок всего подряд</b></td><td><code>toMatchSnapshot()</code> на всю страницу</td><td>любое изменение ломает снимок, его обновляют не глядя</td></tr>
+          <tr><td><b>Зависит от времени и порядка</b></td><td><code>new Date()</code> без фейковых таймеров, общий <code>let</code> между тестами</td><td>сегодня проходит, завтра нет</td></tr>
+          <tr><td><b>«Починил» тест</b></td><td>тест упал — AI ослабил проверку или поменял ожидаемое значение</td><td>спрятал баг в коде</td></tr>
+        </tbody>
+      </table></div>
+      <p>Если тест упал, не просите «почини тест». Спросите:</p>
+      <div class="code"><div class="code-head"><span class="file">Промпт</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">Тест падает с этой ошибкой. Ни тест, ни код пока не меняй.
+Скажи, кто прав — тест или код — и почему.
+"""
+&lt;вывод vitest&gt;
+"""</code></pre></div>
+    </section>
+    <section id="g-explain">
+      <div class="step-head"><span class="step-num">14.3</span><h2>AI объясняет чужой код</h2></div>
+      <p>Новый проект, код коллеги, библиотека, свой код полугодовой давности — AI экономит часы на чтении. Чем точнее сказать, <b>что вы уже знаете</b> и <b>что именно непонятно</b>, тем полезнее ответ.</p>
+      <h3>Пример: <code>baseApi.ts</code></h3>
+      <p>В <code>src/store/api/baseApi.ts</code> — функция <code>baseQueryWithReauth</code>: обновление токена под mutex. Без подготовки читать тяжело.</p>
+      <div class="code"><div class="code-head"><span class="file">Промпт</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">Я знаю React и fetch, но не знаю RTK Query и async-mutex.
+Объясни код src/store/api/baseApi.ts:
+1. В трёх предложениях: зачем этот файл.
+2. По шагам: что происходит, когда два запроса одновременно получают 401.
+3. Что сломается, если убрать mutex?
+Ссылайся на имена функций и переменных.
+"""
+&lt;код baseApi.ts&gt;
+"""</code></pre></div>
+      <p>Суть ответа на пункты 2 и 3:</p>
+      <div class="code"><div class="code-head"><span class="file">Ответ AI</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">Запрос A → 401 → mutex свободен, токен тот же → runExclusive(refreshTokens)
+Запрос B → 401 → mutex занят → waitForUnlock() … ждёт A
+                 ↓
+refreshTokens сохранил новый access → mutex свободен → A и B повторяются с новым токеном
+
+Без mutex оба запроса отправят refresh одновременно. Если сервер выдаёт
+новый refresh и отзывает старый, второй запрос получит 401 → tokens.clear()
+→ пользователя выкинет на /login, хотя он ничего не делал.</code></pre></div>
+      <p>Объяснение — гипотеза, пока вы её не проверили. Поставьте <code>console.log</code> в <code>refreshTokens</code> и откройте две вкладки с протухшим токеном: refresh должен уйти один раз.</p>
+      <h3>Полезные вопросы</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Задача</th><th>Вопрос</th></tr></thead>
+        <tbody>
+          <tr><td><b>Первое знакомство</b></td><td>«Объясни в трёх предложениях, потом подробно»</td></tr>
+          <tr><td><b>Поток данных</b></td><td>«Пройди по сценарию: пользователь нажал "Лайк" — какие файлы и функции срабатывают по порядку?» Лучше агенту, который видит весь проект</td></tr>
+          <tr><td><b>Зачем этот код</b></td><td>«Что сломается, если убрать эту строку?»</td></tr>
+          <tr><td><b>Сложные связи</b></td><td>«Нарисуй схему в Mermaid» — такие схемы показывают GitHub и VS Code</td></tr>
+          <tr><td><b>Регулярки</b></td><td>«Разбери регулярное выражение по символам»: <code>/-/g</code>, <code>/=+$/</code>, <code>/^\d{4}-\d{2}-\d{2}$/</code></td></tr>
+          <tr><td><b>Перед правкой</b></td><td>«Какие тут неочевидные места и подводные камни?»</td></tr>
+          <tr><td><b>Новые слова</b></td><td>«Объясни термины: mutex, race condition»</td></tr>
+        </tbody>
+      </table></div>
+      <h3>Знакомство с проектом целиком</h3>
+      <p>Агенту в редакторе можно дать весь проект:</p>
+      <div class="code"><div class="code-head"><span class="file">Промпт агенту</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">Изучи проект и опиши его для нового разработчика:
+- точки входа и провайдеры;
+- маршруты и какие страницы защищены;
+- где хранится состояние и как идут запросы к API;
+- как устроена авторизация.
+Для каждого пункта — пути к файлам. Если что-то не нашёл — так и напиши.</code></pre></div>
+      <p>Получится хороший черновик для <code>AGENTS.md</code> / <code>CLAUDE.md</code> (<a href="#f-rules">13.6</a>) и раздела «Структура» в README.</p>
+      <div class="note warn"><span class="note-label">Важно</span><p>AI видит код, но не знает историю: <b>почему</b> сделано именно так, он может только угадывать. Историю смотрите в <code>git log -p -- путь/к/файлу</code>, <code>git blame</code> и описаниях pull request. Уверенный тон ответа — не доказательство: спросите «в каком месте кода это видно?».</p></div>
+    </section>
+    <section id="g-docs">
+      <div class="step-head"><span class="step-num">14.4</span><h2>Техническая документация</h2></div>
+      <p>Документацию не любят писать, а AI пишет её быстро и аккуратно. Но фактов о проекте и причин решений он не знает — их даёте вы.</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Что</th><th>Для кого</th><th>Что попросить у AI</th></tr></thead>
+        <tbody>
+          <tr><td><b>JSDoc над функцией</b></td><td>тот, кто её вызывает. VS Code показывает при наведении</td><td>«Напиши JSDoc: что делает, параметры, что возвращает, пример»</td></tr>
+          <tr><td><b>Комментарий в коде</b></td><td>тот, кто будет править</td><td>«Объясни в комментарии, <b>почему</b> так, а не что делает»</td></tr>
+          <tr><td><b>README</b></td><td>новый разработчик, проверяющий</td><td>«README по фактам из файлов проекта»</td></tr>
+          <tr><td><b><code>AGENTS.md</code> / <code>CLAUDE.md</code></b></td><td>AI-ассистенты и люди</td><td>см. <a href="#f-rules">13.6</a></td></tr>
+          <tr><td><b>Сообщение коммита, описание PR</b></td><td>ревьюер и вы через полгода</td><td>«по этому diff»</td></tr>
+          <tr><td><b>CHANGELOG</b></td><td>команда и пользователи</td><td>«по списку коммитов между двумя версиями»</td></tr>
+        </tbody>
+      </table></div>
+      <h3>JSDoc</h3>
+      <div class="code"><div class="code-head"><span class="file">Промпт</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">Напиши JSDoc для хука useDebounce: что делает, когда использовать,
+параметры, что возвращает, короткий пример. На русском.
+"""
+&lt;код useBebounce.ts&gt;
+"""</code></pre></div>
+      <div class="code"><div class="code-head"><span class="file">src/hooks/useBebounce.ts</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-ts">/**
+ * Возвращает `value` с задержкой: новое значение появляется, только когда
+ * `value` не менялось `delay` мс. Подходит для поиска — запрос уходит
+ * после паузы в наборе, а не на каждую букву.
+ *
+ * @param value — значение, которое нужно «притормозить», обычно текст из поля ввода
+ * @param delay — пауза в мс, по умолчанию 500
+ * @returns последнее значение, которое продержалось `delay` мс
+ *
+ * @example
+ * const [search, setSearch] = useState('');
+ * const debounced = useDebounce(search, 300);
+ * useBlogPostsListQuery({ search: debounced });
+ */
+export const useDebounce = &lt;T&gt;(value: T, delay = 500): T =&gt; {</code></pre></div>
+      <p>Пример хорошей JSDoc в проекте уже есть — над <code>buildQs</code> в <code>src/shared/build-qs.ts</code>.</p>
+      <h3>Комментарии: «почему», а не «что»</h3>
+      <div class="code"><div class="code-head"><span class="file">Пример</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-ts">// ❌ «Что» — и так видно из кода
+// увеличиваем лайки на 1
+state.reactions[id].likes += 1;
+
+// ✅ «Почему» — этого из кода не понять
+// Протухший токен не шлём: simplejwt отвечает 401 даже на публичные ручки
+if (access &amp;&amp; !isTokenExpired(access, 0)) {</code></pre></div>
+      <p>Попросите AI «прокомментировать код» — получите первый вариант на каждой строке. Просите только неочевидные места и причины.</p>
+      <h3>README</h3>
+      <div class="code"><div class="code-head"><span class="file">Промпт</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">Напиши README.md для проекта react-blog.
+Факты бери только из файлов: package.json, vite.config.ts, .env.example,
+Dockerfile, docker-compose.yml, src/App.tsx.
+Разделы: о проекте (2–3 предложения), стек, запуск локально, переменные окружения,
+команды npm, запуск в Docker, структура папок, тесты.
+Чего нет в файлах — не придумывай, пиши «TODO: уточнить».</code></pre></div>
+      <p>После генерации <b>выполните каждую команду из README</b>. Выдуманная команда или переменная окружения в документации хуже, чем её отсутствие.</p>
+      <h3>Сообщение коммита и описание PR</h3>
+      <div class="code"><div class="code-head"><span class="file">Терминал</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-bash">git diff --staged   # что попадёт в коммит</code></pre></div>
+      <div class="code"><div class="code-head"><span class="file">Промпт</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">Напиши сообщение коммита по этому diff.
+Первая строка — до 72 символов, что сделано.
+Ниже списком — что изменено и зачем.
+"""
+&lt;вывод git diff --staged&gt;
+"""</code></pre></div>
+      <div class="code"><div class="code-head"><span class="file">Ответ AI</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">Исправить смещение пагинации в ленте постов
+
+- offset считался как LIMIT * page, и первая страница пропускала
+  10 постов; теперь LIMIT * (page - 1)
+- добавлен тест на первую и вторую страницу ленты</code></pre></div>
+      <p>В VS Code с Copilot сообщение генерирует кнопка со звёздочками в поле коммита (Source Control). <b>Зачем</b> сделано изменение, AI из diff не узнает — допишите сами.</p>
+      <h3>Правила</h3>
+      <ul class="rules">
+        <li>Документация меняется вместе с кодом. Поменяли поведение — «обнови README и JSDoc под этот diff».</li>
+        <li>Причины решений и договорённости команды знаете только вы — дайте их в промпте.</li>
+        <li>Каждый факт проверяем: команды запускаем, пути открываем.</li>
+        <li>Короче — лучше. Три точных абзаца полезнее трёх страниц общих слов.</li>
+      </ul>
+    </section>
+    <section id="g-mocks">
+      <div class="step-head"><span class="step-num">14.5</span><h2>Моковые данные и JSON</h2></div>
+      <p><b>Моки</b> — ненастоящие данные, которые выглядят как настоящие. Нужны, чтобы:</p>
+      <ul class="rules">
+        <li>верстать, пока бэкенд не готов;</li>
+        <li>писать тесты без сервера;</li>
+        <li>проверить крайние случаи: длинный заголовок, пустой список, пост без картинки;</li>
+        <li>показать прототип.</li>
+      </ul>
+      <h3>Способ 1. JSON по типу</h3>
+      <div class="code"><div class="code-head"><span class="file">Промпт</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">Сгенерируй JSON-массив из 6 постов по этому типу:
+"""
+export type PostRead = {
+  id: number;
+  image: string;
+  text: string;
+  date?: string;
+  lesson_num: number;
+  title: string;
+  description: string;
+  author: number;
+};
+"""
+Требования:
+- темы постов — фронтенд-разработка, тексты на русском;
+- id уникальные, date — YYYY-MM-DD, 2025–2026 год;
+- image — https://picsum.photos/seed/&lt;id&gt;/640/360;
+- среди постов: один с заголовком длиннее 150 символов, один с пустым
+  description, один без поля date, один с эмодзи в заголовке;
+- только валидный JSON: без комментариев и висящих запятых.</code></pre></div>
+      <div class="code"><div class="code-head"><span class="file">Ответ AI (начало)</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-json">[
+  {
+    "id": 1,
+    "image": "https://picsum.photos/seed/1/640/360",
+    "text": "Разбираем, как работает useEffect и почему эффект срабатывает дважды в режиме разработки.",
+    "date": "2026-03-12",
+    "lesson_num": 3,
+    "title": "useEffect без магии",
+    "description": "Жизненный цикл компонента на примерах",
+    "author": 4
+  },
+  {
+    "id": 2,
+    "image": "https://picsum.photos/seed/2/640/360",
+    "text": "Короткая заметка о том, как настроить алиас @ в Vite и TypeScript.",
+    "lesson_num": 12,
+    "title": "🚀 Алиасы в Vite за пять минут",
+    "description": "",
+    "author": 2
+  }
+]</code></pre></div>
+      <p>Вставляем в <code>.ts</code>-файл с <code>satisfies</code> — TypeScript проверит каждое поле:</p>
+      <div class="code"><div class="code-head"><span class="file">src/mocks/posts.ts</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-ts">import type { Post } from '../types/post';
+
+export const MOCK_POSTS = [
+  // … JSON от AI
+] satisfies Post[];</code></pre></div>
+      <p>Если модель напишет <code>lessonNum</code> вместо <code>lesson_num</code> или забудет поле, сборка покажет ошибку: <code>'lessonNum' does not exist in type 'PostRead'. Did you mean to write 'lesson_num'?</code></p>
+      <h3>Способ 2. Фабрика для тестов</h3>
+      <p>Для тестов удобнее не готовый JSON, а <b>функция, которая создаёт объект</b>. В тесте задаём только то, что для него важно:</p>
+      <div class="code"><div class="code-head"><span class="file">Промпт</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">Напиши фабрику makePost(overrides) для тестов по типу Post (src/types/post.ts):
+правдоподобные значения по умолчанию, id растёт автоматически,
+поля из overrides перекрывают значения по умолчанию.
+И makePosts(count, overrides). Без сторонних библиотек.</code></pre></div>
+      <div class="code"><div class="code-head"><span class="file">src/test/factories.ts</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-ts">import type { Post } from '../types/post';
+
+let nextId = 1;
+
+// Пост с правдоподобными значениями по умолчанию. В тесте задаём только то, что важно:
+// makePost({ title: 'Очень длинный заголовок…' })
+export const makePost = (overrides: Partial&lt;Post&gt; = {}): Post =&gt; {
+  const id = nextId++;
+
+  return {
+    id,
+    title: `Пост №${id}`,
+    text: `Текст поста №${id}`,
+    description: '',
+    image: `https://picsum.photos/seed/post-${id}/640/360`,
+    date: '2026-01-15',
+    lesson_num: id,
+    author: 1,
+    ...overrides,
+  };
+};
+
+export const makePosts = (count: number, overrides: Partial&lt;Post&gt; = {}) =&gt;
+  Array.from({ length: count }, () =&gt; makePost(overrides));</code></pre></div>
+      <div class="code"><div class="code-head"><span class="file">Использование</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-ts">makePost({ title: 'А'.repeat(200) }); // очень длинный заголовок
+makePost({ date: undefined });        // пост без даты
+makePosts(25);                        // 25 постов для пагинации — см. тест в 14.1</code></pre></div>
+      <div class="note"><span class="note-label">Подсказка</span><p>Нужны правдоподобные имена, тексты и даты в больших количествах — есть библиотека <code>@faker-js/faker</code>. Для наших задач хватает фабрики.</p></div>
+      <h3>Способ 3. Моковый сервер</h3>
+      <p>Мок ответа API с поиском и пагинацией — обработчик MSW. Пример — <code>mockPostsServer</code> в тесте из <a href="#g-debug">14.1</a>. Промпт:</p>
+      <div class="code"><div class="code-head"><span class="file">Промпт</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-none">Напиши обработчик MSW для GET ${API}/blog/posts/.
+Ответ — { count, next, previous, results }, как в PaginatedPostList.
+Учитывай limit, offset и search (поиск по title без учёта регистра).
+Данные — makePosts(25) из src/test/factories.ts.</code></pre></div>
+      <div class="note"><span class="note-label">Подсказка</span><p>Тот же обработчик работает и в браузере (<code>msw/browser</code>): можно делать интерфейс, пока бэкенд не готов.</p></div>
+      <h3>Подводные камни</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Проблема</th><th>Как выглядит</th><th>Как поймать</th></tr></thead>
+        <tbody>
+          <tr><td><b>Невалидный JSON</b></td><td>комментарии, висящие запятые, одинарные кавычки, <code>undefined</code></td><td>VS Code подсветит ошибку в <code>.json</code>-файле, или <code>node -e "JSON.parse(require('fs').readFileSync('posts.json', 'utf8'))"</code></td></tr>
+          <tr><td><b>Поля не по типу</b></td><td><code>lessonNum</code> вместо <code>lesson_num</code>, строка вместо числа</td><td><code>satisfies Post[]</code></td></tr>
+          <tr><td><b>Дубли id</b></td><td>два поста с <code>id: 3</code></td><td>попросите проверить или используйте фабрику</td></tr>
+          <tr><td><b>Сбой на объёме</b></td><td>просили 100 записей — пришло 37, записи повторяются</td><td>не JSON в чате, а фабрика или скрипт: <code>makePosts(100)</code></td></tr>
+          <tr><td><b>Битые картинки</b></td><td>выдуманные ссылки</td><td><code>picsum.photos</code>, <code>placehold.co</code> или файлы в <code>public/</code></td></tr>
+          <tr><td><b>Реальные люди</b></td><td>настоящие имена, телефоны, email</td><td>только вымышленные данные, email — на <code>example.com</code></td></tr>
+          <tr><td><b>Разные форматы дат</b></td><td><code>2026-01-15</code> и <code>15.01.2026</code> вперемешку</td><td>укажите формат в промпте</td></tr>
+        </tbody>
+      </table></div>
+      <h3>Полезные запросы</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Задача</th><th>Промпт</th></tr></thead>
+        <tbody>
+          <tr><td><b>Тип по JSON</b></td><td>«Вот ответ сервера из Network — сделай TypeScript-тип. Какие поля могут быть <code>null</code> или отсутствовать?»</td></tr>
+          <tr><td><b>JSON по типу</b></td><td>«Сделай 5 объектов по этому типу, включая крайние случаи»</td></tr>
+          <tr><td><b>Конвертация</b></td><td>«Преврати эту CSV-таблицу в JSON-массив», «сделай из JSON таблицу Markdown»</td></tr>
+          <tr><td><b>Пустые и ошибочные ответы</b></td><td>«Какие ответы может вернуть этот эндпоинт? Сделай мок для пустого списка, 401 и 500»</td></tr>
+        </tbody>
+      </table></div>
+      <div class="note warn"><span class="note-label">Важно</span><p>В нашем проекте типы ответов уже есть — их генерирует <code>npm run api:generate</code> из Swagger. Тип, который AI сделал по одному примеру ответа, может не знать про <code>null</code> и необязательные поля. Когда есть схема API — берём типы из неё.</p></div>
+    </section>
+    <section id="g-practice">
+      <div class="step-head"><span class="step-num">14.6</span><h2>Практика</h2></div>
+      <ol class="rules">
+        <li><b>Найдите баг с AI.</b> Таймер ниже останавливается на 1. Попросите сначала объяснить причину, потом два способа исправить. Спросите, какой лучше и почему.</li>
+        <li><b>Тесты.</b> Попросите AI тесты для <code>useCounter</code> (<code>src/hooks/index.ts</code>, понадобится <code>renderHook</code> из Testing Library). Сначала список сценариев. Потом сломайте проверку <code>max</code> и убедитесь, что тесты падают.</li>
+        <li><b>Чужой код.</b> Попросите объяснить <code>src/store/api/baseApi.ts</code> по промпту из 14.3. Проверьте одно утверждение из ответа с помощью <code>console.log</code> или breakpoint.</li>
+        <li><b>Документация.</b> Сгенерируйте JSDoc для <code>decodeJwt</code> и <code>useCounter</code>. Сгенерируйте README по промпту из 14.4 и выполните каждую команду из него.</li>
+        <li><b>Моки.</b> Сгенерируйте 6 постов по промпту из 14.5, вставьте в <code>src/mocks/posts.ts</code> с <code>satisfies Post[]</code> и выведите в ленте. Какой пост ломает вёрстку?</li>
+        <li><b>Тест ловит баг.</b> Запустите <code>npx vitest run src/pages/PostsPage</code>, затем замените в <code>PostsPage.tsx</code> <code>LIMIT * (page - 1)</code> на <code>LIMIT * page</code>. Отдайте вывод упавшего теста AI и попросите объяснить, что он означает. Верните код обратно.</li>
+      </ol>
+      <div class="code"><div class="code-head"><span class="file">Задача 1. Таймер</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-tsx">const [seconds, setSeconds] = useState(0);
+
+useEffect(() =&gt; {
+  const id = setInterval(() =&gt; setSeconds(seconds + 1), 1000);
+  return () =&gt; clearInterval(id);
+}, []);</code></pre></div>
+      <details class="solution"><summary>Решение задачи 1 для самопроверки</summary>
+      <p>Функция внутри <code>setInterval</code> создана при первом рендере и навсегда «запомнила» <code>seconds = 0</code>. Каждую секунду она вызывает <code>setSeconds(0 + 1)</code>. Это называется <b>устаревшее замыкание</b> (stale closure).</p>
+      <div class="code"><div class="code-head"><span class="file">Исправление</span><button class="copy" type="button">Копировать</button></div><pre><code class="language-tsx">// Лучше: функциональное обновление — React передаёт актуальное значение
+useEffect(() =&gt; {
+  const id = setInterval(() =&gt; setSeconds((s) =&gt; s + 1), 1000);
+  return () =&gt; clearInterval(id);
+}, []);</code></pre></div>
+      <p>Вариант с <code>[seconds]</code> в зависимостях тоже работает, но каждую секунду удаляет и создаёт интервал заново.</p>
+      </details>
+    </section>
+    <section id="g-mistakes">
+      <div class="step-head"><span class="step-num">14.7</span><h2>Частые ошибки</h2></div>
+      <ul class="mistakes">
+        <li><b>«Почини» без «почему»</b>AI прячет симптом: <code>?.</code>, <code>as any</code>, пустой <code>catch</code>. Баг остаётся и возвращается в другом месте.</li>
+        <li><b>Спрашиваем, не воспроизведя баг</b>Без точных шагов и улик модель гадает.</li>
+        <li><b>Кусок кода без контекста</b>Ошибка часто в другом файле: в хуке, slice, ответе API. Покажите связанные файлы или дайте задачу агенту.</li>
+        <li><b>Первая гипотеза — сразу в код</b>Сначала проверьте её <code>console.log</code>, breakpoint или вкладкой Network.</li>
+        <li><b>Тест «починили», ослабив проверку</b>Тест зелёный, баг на месте. Спрашиваем «кто прав: тест или код?».</li>
+        <li><b>Тесты, которые не падают</b>Не проверили, что тест ловит поломку. Ломаем код — тест должен упасть.</li>
+        <li><b>Тесты повторяют реализацию</b>Ожидаемое значение считается той же формулой, что и в коде. Пишите готовые числа.</li>
+        <li><b>Объяснению верим на слово</b>AI уверенно объясняет и неправильно. Ищем подтверждение в коде и запуском.</li>
+        <li><b>Выдуманные факты в документации</b>Команды, переменные окружения, пути, которых нет. Каждую команду выполняем.</li>
+        <li><b>Комментарий к каждой строке</b>Шум. Комментируем только «почему».</li>
+        <li><b>Невалидный JSON и сотни записей через чат</b>Проверяем <code>JSON.parse</code> и <code>satisfies</code>, большие объёмы делаем фабрикой.</li>
+        <li><b>Реальные данные в чате и моках</b>Данные пользователей и рабочие токены не отправляем. Моки — только вымышленные.</li>
       </ul>
     </section>
 
